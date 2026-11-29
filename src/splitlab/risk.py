@@ -10,7 +10,6 @@ from dataclasses import asdict, dataclass
 from decimal import ROUND_FLOOR, Decimal
 from typing import Literal
 
-
 History = Literal["on_time", "no_history", "late"]
 MULTIPLIERS: dict[History, Decimal] = {
     "on_time": Decimal("1.00"),
