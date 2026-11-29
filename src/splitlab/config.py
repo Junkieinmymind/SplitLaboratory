@@ -18,7 +18,7 @@ class Settings:
     telegram_bot_token: str | None
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         credentials = os.getenv("GIGACHAT_CREDENTIALS", "").strip()
         ca_bundle = os.getenv("GIGACHAT_CA_BUNDLE_FILE", "").strip()
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()

@@ -7,7 +7,7 @@ The language model never calculates or changes these numbers.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from decimal import Decimal, ROUND_FLOOR
+from decimal import ROUND_FLOOR, Decimal
 from typing import Literal
 
 
@@ -54,7 +54,11 @@ def calculate_limit(
 
     disposable = max(income - monthly_expenses - existing_obligations, 0)
     baseline = min(
-        int((Decimal(disposable) * AFFORDABILITY_SHARE).to_integral_value(rounding=ROUND_FLOOR)),
+        int(
+            (Decimal(disposable) * AFFORDABILITY_SHARE).to_integral_value(
+                rounding=ROUND_FLOOR
+            )
+        ),
         MAXIMUM_LIMIT,
     )
     raw_limit = Decimal(baseline) * MULTIPLIERS[history]
