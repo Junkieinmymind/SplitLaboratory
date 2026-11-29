@@ -56,3 +56,19 @@ def test_invalid_delay_days_are_rejected_by_api():
         },
     )
     assert response.status_code == 422
+
+
+def test_products_endpoint_returns_full_synthetic_catalog():
+    client = TestClient(api.app)
+    response = client.get("/api/products")
+
+    assert response.status_code == 200
+    products = response.json()
+    assert len(products) == 5
+    assert {product["id"] for product in products} == {
+        "headphones",
+        "keyboard",
+        "monitor",
+        "books",
+        "backpack",
+    }
