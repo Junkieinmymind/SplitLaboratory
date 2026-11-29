@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SplitLab — учебный BNPL-симулятор с прозрачным расчётом и графиком платежей.">
+<title>SplitLab — учимся управлять покупками</title><link rel="stylesheet" href="/static/styles.css"></head>
+<body>
+<header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span> SplitLab</a>
+<nav><a href="#market">Маркетплейс</a><a href="#calculator">Расчёт</a><a href="#simulator">Симулятор</a></nav><span class="demo-tag">УЧЕБНЫЙ РЕЖИМ</span></header>
+<main>
+<section class="hero"><div class="hero-copy"><p class="eyebrow">BUY NOW · PAY LATER · LEARN</p>
+<h1>Покупай осознанно.<br><span>Планируй заранее.</span></h1>
+<p class="hero-lead">Проверь, как работает оплата частями, разберись в расчёте лимита и посмотри, как просрочка влияет на график платежей.</p>
+<a class="primary-link" href="#calculator">Попробовать симулятор <span>→</span></a></div>
+<div class="hero-panel"><div class="panel-top"><span>ПРИМЕР ПОКУПКИ</span><span class="status-dot">● учебный</span></div>
+<div class="panel-price">12 000 ₽</div><div class="panel-caption">Четыре равных платежа</div>
+<div class="mini-schedule"><div class="mini-step"><b>3 000 ₽</b><span>Неделя 1</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 2</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 3</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 4</span></div></div>
+<p class="panel-note">Никаких реальных списаний — только модель.</p></div></section>
+<section class="section" id="market"><div class="section-heading"><div><p class="eyebrow">01 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div>
+<p>Выбери товар — его цена автоматически попадёт в калькулятор.</p></div>
+<div id="products" class="product-grid" aria-live="polite"><div class="loading-card">Загружаем товары…</div></div></section>
+<section class="section calculator-section" id="calculator"><div class="section-heading"><div><p class="eyebrow">02 / ПРОВЕРЬ РАСЧЁТ</p><h2>Калькулятор лимита</h2></div>
+<p>Алгоритм открыт: итоговое решение вычисляет код, а не языковая модель.</p></div>
+<div class="work-grid"><form id="assessment-form" class="surface form-grid">
+<label>Доход в месяц, ₽<input name="income" type="number" min="0" max="100000000" value="90000" required></label>
+<label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="100000000" value="35000" required></label>
+<label>Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="100000000" value="10000" required></label>
+<label>История платежей<select name="history"><option value="on_time">Платежи вовремя</option><option value="no_history" selected>Нет истории</option><option value="late">Были просрочки</option></select></label>
+<label class="wide">Стоимость покупки, ₽<input name="requested_amount" id="requested-amount" type="number" min="1" max="100000000" value="12000" required></label>
+<button class="button button-dark wide" type="submit">Рассчитать учебный лимит <span>→</span></button></form>
+<div id="assessment-result" class="surface result-card" aria-live="polite"><div class="result-placeholder"><span class="placeholder-icon">↗</span><h3>Здесь появится результат</h3><p>Заполни данные и запусти расчёт. Все суммы представлены в рублях.</p></div></div></div>
+<p class="micro-note">Формула демонстрационная: свободный доход × 30%, максимум 30 000 ₽, затем поправка на историю платежей. Это не банковский скоринг.</p></section>
+<section class="section" id="simulator"><div class="section-heading"><div><p class="eyebrow">03 / ПОСМОТРИ НА СЦЕНАРИИ</p><h2>Симулятор платежей</h2></div>
+<p>Сравни график без просрочек и с задержками. Штрафы не начисляются.</p></div>
+<div class="work-grid"><form id="simulation-form" class="surface form-grid">
+<label>Сумма покупки, ₽<input id="simulation-amount" name="purchase_amount" type="number" min="1" value="12000" required></label>
+<label>Дата первого платежа<input name="first_payment_date" type="date" required></label>
+<div class="wide delay-title">Задержка каждого платежа, дней</div>
+<div class="delay-grid"><label>Неделя 1<input name="late_days" type="number" min="0" max="90" value="0"></label>
+<label>Неделя 2<input name="late_days" type="number" min="0" max="90" value="0"></label>
+<label>Неделя 3<input name="late_days" type="number" min="0" max="90" value="0"></label>
+<label>Неделя 4<input name="late_days" type="number" min="0" max="90" value="0"></label></div>
+<button class="button button-dark wide" type="submit">Построить график <span>→</span></button></form>
+<div id="simulation-result" class="surface schedule-card" aria-live="polite"><div class="result-placeholder"><span class="placeholder-icon">▦</span><h3>Твой график появится здесь</h3><p>Укажи дату и задержки по неделям.</p></div></div></div></section>
+<section class="principles"><div><span>01</span><h3>Прозрачная математика</h3><p>Лимит считает отдельный алгоритм. Все коэффициенты можно проверить.</p></div>
+<div><span>02</span><h3>Понятные объяснения</h3><p>AI объясняет уже готовый результат и не может менять цифры или решение.</p></div>
+<div><span>03</span><h3>Без реальных денег</h3><p>Только вымышленные товары, синтетические данные и учебные сценарии.</p></div></section></main>
+<footer><a class="brand" href="/"><span class="brand-mark">S</span> SplitLab</a><span>Образовательный прототип · никаких кредитов и платежей</span><a href="/docs">API</a></footer>
+<script src="/static/app.js" defer></script></body></html>
