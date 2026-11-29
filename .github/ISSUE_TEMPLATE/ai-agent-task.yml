@@ -1,0 +1,79 @@
+name: AI agent task
+description: Assign a scoped task to one SplitLab participant and their AI agent.
+title: "[AI] "
+body:
+  - type: input
+    id: human_owner
+    attributes:
+      label: Human owner
+      description: Who is accountable for reviewing and delivering this task?
+      placeholder: GitHub username
+    validations:
+      required: true
+  - type: dropdown
+    id: agent_profile
+    attributes:
+      label: AI agent profile
+      description: Choose the specialist profile that owns this task.
+      options:
+        - Backend Engineer
+        - Risk & Data Analyst
+        - AI Integration Engineer
+        - Frontend & Telegram UX
+        - QA & DevOps Engineer
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 — blocker
+        - P1 — important
+        - P2 — normal
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What exists today and why is this task needed?
+      placeholder: Link files, docs, screenshots, or related issues.
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Expected result
+      description: State the change as a concrete outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Allowed files and coordination
+      description: List the expected file scope, protected files, and required cross-role approvals.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Use observable, testable checkboxes in the issue body.
+      placeholder: "- [ ] ...\n- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests and validation
+      description: Which automated or manual checks must pass?
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and handoff
+      description: Which roles must review contracts or receive the result?
+    validations:
+      required: false

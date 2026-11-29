@@ -1,27 +1,22 @@
 # Распределение работы для команды из шести человек
 
-| Участник | Роль | Ответственность |
-|---|---|---|
-| 1 | Product Owner / Team Lead | Ценность продукта, сценарий защиты, план, связь с жюри |
-| 2 | Backend Developer | FastAPI, контракты, SQLite, интеграция модулей |
-| 3 | Risk & Data Analyst | Формула лимита, синтетические данные, метрики, объяснимость |
-| 4 | AI Engineer | GigaChat, LangGraph, промпты, ограничения LLM |
-| 5 | Frontend / Telegram UX | Веб-интерфейс, Telegram-бот, пользовательские сценарии |
-| 6 | QA / DevOps | Тесты, Docker, CI, регрессия, надёжность демо |
+| Участник | Роль | Ответственность | AI-профиль |
+|---|---|---|---|
+| 1 | Product Owner / Team Lead | Ценность продукта, приоритеты, backlog, решения по спорным изменениям, защита | Человеческий координатор |
+| 2 | Backend Developer | FastAPI, контракты, SQLite, интеграция модулей | [Backend Engineer](../.github/agents/backend-engineer.agent.md) |
+| 3 | Risk & Data Analyst | Формула лимита, синтетические данные, метрики, объяснимость | [Risk & Data Analyst](../.github/agents/risk-data-analyst.agent.md) |
+| 4 | AI Engineer | GigaChat, LangGraph, промпты, ограничения LLM | [AI Integration Engineer](../.github/agents/ai-integration-engineer.agent.md) |
+| 5 | Frontend / Telegram UX | Веб-интерфейс, Telegram-бот, пользовательские сценарии | [Frontend & Telegram UX](../.github/agents/frontend-telegram-ux.agent.md) |
+| 6 | QA / DevOps | Тесты, Docker, CI, регрессия, надёжность демо | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) |
 
-## Правила работы
+## Как работаем вместе
 
-- Каждая задача должна иметь ответственного и критерий приёмки.
-- Работать в отдельных ветках feature/name; изменения вливать через Pull Request.
+- Каждая задача оформляется GitHub Issue с владельцем-человеком, одним основным AI-профилем и критериями приёмки.
+- Каждый участник и его AI работают в отдельной ветке; изменения попадают в общую кодовую базу через Pull Request.
+- AI не заменяет владельца-человека: именно участник отвечает за проверку, тесты и передачу результата.
+- Контракты API заранее согласуются с Backend, Frontend и AI Engineer.
+- Изменения риск-формулы согласовываются с Product Owner и Risk & Data Analyst.
+- LLM не может изменять числовые поля решения или принимать решение вместо Python Risk Engine.
 - Не коммитить .env, токены, пароли и персональные данные.
-- До объединения PR проверить тесты и прогнать сценарий защиты.
-- Изменения риск-формулы согласовываются с Risk & Data Analyst и сопровождаются тестами.
-- LLM не может изменять числовые поля решения.
 
-## Рекомендуемый порядок
-
-1. Backend и Risk & Data стабилизируют контракты и тесты.
-2. Frontend подключает интерфейс к API.
-3. AI Engineer подключает GigaChat и LangGraph, не меняя математику.
-4. QA проверяет 50 кейсов и все сценарии задержек.
-5. Team Lead собирает доказательства тестирования и финальную презентацию.
+Полный порядок координации и запуск профилей описаны в [TEAM_AGENT_PROTOCOL.md](TEAM_AGENT_PROTOCOL.md).

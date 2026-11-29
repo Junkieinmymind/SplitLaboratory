@@ -18,22 +18,22 @@
 
 Требуется Python 3.10+.
 
-```bash
+~~~
 python -m venv .venv
 source .venv/bin/activate
-# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# Windows PowerShell: .venv/Scripts/Activate.ps1
 pip install -e ".[dev]"
 uvicorn splitlab.api:app --reload
-```
+~~~
 
 Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
 
 ## Полная установка дополнительных модулей
 
-```bash
+~~~
 pip install -e ".[dev,ai,telegram]"
 cp .env.example .env
-```
+~~~
 
 Укажи GIGACHAT_CREDENTIALS, если у команды есть разрешённый ключ API. Не добавляй ключ в Git. Без него Explainer автоматически использует шаблонное объяснение. Для Telegram задай TELEGRAM_BOT_TOKEN.
 
@@ -55,19 +55,20 @@ GigaChat SDK требует корректно настроенных серти
 
 ## Проверки
 
-```bash
+~~~
 pytest
 ruff check src tests scripts
 python scripts/generate_demo_data.py
-```
+python scripts/evaluate_demo_data.py
+~~~
 
 CSV-файл data/demo_cases.csv содержит 50 синтетических примеров с ожидаемыми лимитами и решениями.
 
 ## Docker
 
-```bash
+~~~
 docker compose up --build
-```
+~~~
 
 Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume.
 
@@ -81,24 +82,13 @@ docker compose up --build
 | POST | /api/simulate | Четыре платежа и задержки |
 | GET | /api/metrics | Агрегированные счётчики событий |
 
-## Структура
+## Командные AI-агенты
 
-```text
-src/splitlab/
-  agents.py          # Underwriter -> Explainer; LangGraph optional
-  api.py             # FastAPI endpoints
-  config.py          # environment settings
-  explanations.py    # GigaChat + safe fallback
-  risk.py            # deterministic risk/limit rules
-  schemas.py         # Pydantic contracts
-  simulator.py       # four-week schedule
-  store.py           # privacy-minimal SQLite metrics
-  telegram_bot.py    # optional aiogram bot
-  static/            # web UI
-data/                # synthetic products and 50 cases
-docs/                # architecture, demo, roles, security, roadmap
-tests/               # unit and API tests
-```
+В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
+
+Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между участниками — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
+
+Каждому AI не предоставляется автоматический доступ к аккаунтам других участников: каждый участник отдельно подключает свой инструмент к репозиторию. Общая точка координации — GitHub Issues и Pull Requests.
 
 ## Команда и защита
 
