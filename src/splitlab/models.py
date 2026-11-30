@@ -7,7 +7,7 @@ from tortoise.models import Model
 class DemoEvent(Model):
     """Aggregated demo event; raw financial application data is never stored."""
 
-    id = fields.IntField(pk=True)
+    id = fields.IntField(primary_key=True)
     created_at = fields.DatetimeField(auto_now_add=True)
     event_type = fields.CharField(max_length=32)
     outcome = fields.CharField(max_length=32, default="")
