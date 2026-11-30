@@ -1,0 +1,39 @@
+name: Bootstrap uv lockfile
+
+on:
+  push:
+    branches:
+      - feature/uv-package-management
+
+permissions:
+  contents: write
+
+jobs:
+  generate-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feature/uv-package-management
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: true
+
+      - name: Resolve all project dependencies
+        run: uv lock
+
+      - name: Commit generated lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          if git diff --cached --quiet; then
+            echo "uv.lock is already up to date"
+            exit 0
+          fi
+          git commit -m "chore: generate uv lockfile"
+          git push origin HEAD:feature/uv-package-management
