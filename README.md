@@ -14,26 +14,37 @@
 - FastAPI, SQLite-счётчики событий, дополнительный Telegram-бот.
 - Docker, GitHub Actions, pytest и 50 синтетических контрольных сценариев.
 
-## Быстрый запуск
+## Управление Python-проектом
 
-Требуется Python 3.10+.
+Для Python-зависимостей используется [uv](https://docs.astral.sh/uv/). Версия Python для команды закреплена в `.python-version`, а точные версии зависимостей — в `uv.lock`.
 
-~~~
-python -m venv .venv
-source .venv/bin/activate
-# Windows PowerShell: .venv/Scripts/Activate.ps1
-pip install -e ".[dev]"
-uvicorn splitlab.api:app --reload
-~~~
+Требуется Python 3.12 и uv 0.13.10 или совместимая версия из диапазона, указанного в `pyproject.toml`.
+
+Установи uv по [официальной инструкции](https://docs.astral.sh/uv/getting-started/installation/). Затем из корня репозитория выполни:
+
+```bash
+uv python install
+uv sync --locked --extra dev
+```
+
+Запуск приложения:
+
+```bash
+uv run --locked uvicorn splitlab.api:app --reload
+```
 
 Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
 
+Активация виртуального окружения вручную не требуется: `uv run` использует проектное окружение `.venv`.
+
 ## Полная установка дополнительных модулей
 
-~~~
-pip install -e ".[dev,ai,telegram]"
+Чтобы установить инструменты разработки, GigaChat/LangGraph и Telegram-бота:
+
+```bash
+uv sync --locked --all-extras
 cp .env.example .env
-~~~
+```
 
 Укажи GIGACHAT_CREDENTIALS, если у команды есть разрешённый ключ API. Не добавляй ключ в Git. Без него Explainer автоматически использует шаблонное объяснение. Для Telegram задай TELEGRAM_BOT_TOKEN.
 
@@ -55,22 +66,33 @@ GigaChat SDK требует корректно настроенных серти
 
 ## Проверки
 
-~~~
-pytest
-ruff check src tests scripts
-python scripts/generate_demo_data.py
-python scripts/evaluate_demo_data.py
-~~~
+```bash
+uv lock --check
+uv run --locked --extra dev pytest
+uv run --locked --extra dev ruff check src tests scripts
+uv run --locked python scripts/generate_demo_data.py
+uv run --locked python scripts/evaluate_demo_data.py
+```
 
 CSV-файл data/demo_cases.csv содержит 50 синтетических примеров с ожидаемыми лимитами и решениями.
 
+## Makefile
+
+Часто используемые команды доступны через Makefile:
+
+- `make install` — основное окружение с dev-инструментами.
+- `make install-all` — все дополнительные модули.
+- `make run` — запуск приложения.
+- `make test` и `make lint` — проверки.
+- `make lock` и `make check-lock` — обновление и проверка lock-файла.
+
 ## Docker
 
-~~~
+```bash
 docker compose up --build
-~~~
+```
 
-Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume.
+Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме.
 
 ## API
 
@@ -86,7 +108,7 @@ docker compose up --build
 
 В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
 
-Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между участниками — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
+Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между агентами — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
 
 Каждому AI не предоставляется автоматический доступ к аккаунтам других участников: каждый участник отдельно подключает свой инструмент к репозиторию. Общая точка координации — GitHub Issues и Pull Requests.
 

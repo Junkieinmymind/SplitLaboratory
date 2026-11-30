@@ -1,15 +1,33 @@
-.PHONY: install run test lint demo-data evaluate bot
+UV ?= uv
+
+.PHONY: install install-all lock check-lock run test lint demo-data evaluate bot
+
 install:
-	python -m pip install -e ".[dev,ai,telegram]"
+	$(UV) sync --locked --extra dev
+
+install-all:
+	$(UV) sync --locked --all-extras
+
+lock:
+	$(UV) lock
+
+check-lock:
+	$(UV) lock --check
+
 run:
-	uvicorn splitlab.api:app --reload
+	$(UV) run --locked uvicorn splitlab.api:app --reload
+
 test:
-	pytest
+	$(UV) run --locked --extra dev pytest
+
 lint:
-	ruff check src tests scripts
+	$(UV) run --locked --extra dev ruff check src tests scripts
+
 demo-data:
-	python scripts/generate_demo_data.py
+	$(UV) run --locked python scripts/generate_demo_data.py
+
 evaluate:
-	python scripts/evaluate_demo_data.py
+	$(UV) run --locked python scripts/evaluate_demo_data.py
+
 bot:
-	python -m splitlab.telegram_bot
+	$(UV) run --locked --extra telegram python -m splitlab.telegram_bot
