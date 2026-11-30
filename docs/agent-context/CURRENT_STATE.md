@@ -69,6 +69,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#1](https://github.com/Junkieinmymind/SplitLaboratory/pull/1) | `feat/splitlab-demo-platform` → `main` | Open, не merged | Исходный прототип и пять ролевых Copilot-профилей |
 | [#8](https://github.com/Junkieinmymind/SplitLaboratory/pull/8) | `feature/uv-package-management` → `feat/splitlab-demo-platform` | Open, не merged | Переход на uv, lock-файл, Docker и CI |
 | [#10](https://github.com/Junkieinmymind/SplitLaboratory/pull/10) | `feature/tortoise-orm-foundation` → `feature/uv-package-management` | Open, не merged | Tortoise ORM для `demo_events` |
+| [#12](https://github.com/Junkieinmymind/SplitLaboratory/pull/12) | `feature/agent-shared-memory` → `feature/tortoise-orm-foundation` | Open, mergeable, не merged | Общая файловая память и onboarding пяти AI-профилей |
 
 Текущая рабочая ветка этой документации — `feature/agent-shared-memory`; она основана на `feature/tortoise-orm-foundation`. PR с файловой памятью будет стековым поверх PR #10.
 
@@ -83,6 +84,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @kraxmal123097 | Open; зависит от контракта Backend |
 | [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
 | [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @KotesNaiomnik | Open |
+| [#11](https://github.com/Junkieinmymind/SplitLaboratory/issues/11) | Общая файловая память и onboarding AI | Product Owner | Open; реализация в PR #12 |
 
 Текущая проверка разрешений:
 - @susejjj — Write.
