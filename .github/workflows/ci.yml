@@ -39,3 +39,6 @@ jobs:
 
       - name: Test
         run: uv run --locked --extra dev pytest
+
+      - name: Build Docker image
+        run: docker build --tag splitlab:test .
