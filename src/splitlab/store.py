@@ -1,54 +1,23 @@
-"""Privacy-minimal SQLite event counters; raw application inputs are never stored."""
+"""Privacy-minimal event storage implemented with Tortoise ORM."""
 
 from __future__ import annotations
 
-import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
-from datetime import datetime, timezone
-from pathlib import Path
+from collections import Counter
+
+from splitlab.models import DemoEvent
 
 
-class EventStore:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS demo_events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    created_at TEXT NOT NULL,
-                    event_type TEXT NOT NULL,
-                    outcome TEXT NOT NULL DEFAULT ''
-                )"""
-            )
+async def record_event(event_type: str, outcome: str = "") -> None:
+    """Persist an aggregate event without any raw applicant information."""
+    await DemoEvent.create(event_type=event_type, outcome=outcome)
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path, timeout=5)
-        try:
-            connection.execute("PRAGMA journal_mode=WAL")
-            yield connection
-            connection.commit()
-        finally:
-            connection.close()
 
-    def record(self, event_type: str, outcome: str = "") -> None:
-        timestamp = datetime.now(timezone.utc).isoformat()
-        with self._connect() as connection:
-            connection.execute(
-                "INSERT INTO demo_events(created_at, event_type, outcome) VALUES (?, ?, ?)",
-                (timestamp, event_type, outcome),
-            )
-
-    def metrics(self) -> dict[str, int]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT event_type, COUNT(*) FROM demo_events GROUP BY event_type"
-            ).fetchall()
-        counts = {event_type: count for event_type, count in rows}
-        return {
-            "assessments": counts.get("assessment", 0),
-            "simulations": counts.get("simulation", 0),
-            "total_events": sum(counts.values()),
-        }
+async def read_metrics() -> dict[str, int]:
+    """Return aggregate event counts using ORM queries only."""
+    event_types = await DemoEvent.all().values_list("event_type", flat=True)
+    counts = Counter(event_types)
+    return {
+        "assessments": counts.get("assessment", 0),
+        "simulations": counts.get("simulation", 0),
+        "total_events": len(event_types),
+    }

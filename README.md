@@ -11,7 +11,7 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite-счётчики событий, дополнительный Telegram-бот.
+- FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
 - Docker, GitHub Actions, pytest и 50 синтетических контрольных сценариев.
 
 ## Управление Python-проектом
@@ -93,6 +93,10 @@ docker compose up --build
 ```
 
 Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме.
+
+## Database
+
+SQLite access is implemented with Tortoise ORM. The current `demo_events` table is mapped in `src/splitlab/models.py`. The app safely creates the table when missing and keeps an existing table intact so earlier event metrics remain available. Database schema changes for accounts, purchases and installments are handled as a separate planned backend change.
 
 ## API
 

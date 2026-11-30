@@ -1,74 +1,138 @@
+import sqlite3
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 
-from splitlab import api
-from splitlab.store import EventStore
+from splitlab.api import create_app
 
 
-def test_health_and_assessment_endpoints(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "event_store", EventStore(tmp_path / "events.sqlite3"))
-    client = TestClient(api.app)
-
-    assert client.get("/api/health").json()["status"] == "ok"
-    response = client.post(
-        "/api/assess",
-        json={
-            "income": 90_000,
-            "monthly_expenses": 35_000,
-            "existing_obligations": 10_000,
-            "history": "no_history",
-            "requested_amount": 10_000,
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["decision"]["approved_limit"] == 10_100
-    assert response.json()["explanation"]
-
-
-def test_simulation_and_minimal_metrics(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "event_store", EventStore(tmp_path / "events.sqlite3"))
-    client = TestClient(api.app)
-    response = client.post(
-        "/api/simulate",
-        json={
-            "purchase_amount": 1_001,
-            "first_payment_date": "2026-12-01",
-            "late_days": [0, 1, 0, 0],
-        },
-    )
-    assert response.status_code == 200
-    assert response.json()["total_scheduled"] == 1_001
-    assert response.json()["late_count"] == 1
-    assert client.get("/api/metrics").json() == {
-        "assessments": 0,
-        "simulations": 1,
-        "total_events": 1,
+def _assessment_payload() -> dict[str, object]:
+    return {
+        "income": 90_000,
+        "monthly_expenses": 35_000,
+        "existing_obligations": 10_000,
+        "history": "no_history",
+        "requested_amount": 10_000,
     }
 
 
-def test_invalid_delay_days_are_rejected_by_api():
-    client = TestClient(api.app)
-    response = client.post(
-        "/api/simulate",
-        json={
-            "purchase_amount": 1_000,
-            "first_payment_date": "2026-12-01",
-            "late_days": [0, 0, 91, 0],
-        },
+def test_health_and_assessment_endpoints(tmp_path):
+    with TestClient(create_app(tmp_path / "assessment.sqlite3")) as client:
+        assert client.get("/api/health").json()["status"] == "ok"
+
+        response = client.post("/api/assess", json=_assessment_payload())
+
+        assert response.status_code == 200
+        assert response.json()["decision"]["approved_limit"] == 10_100
+        assert response.json()["explanation"]
+        assert client.get("/api/metrics").json() == {
+            "assessments": 1,
+            "simulations": 0,
+            "total_events": 1,
+        }
+
+
+def test_simulation_and_minimal_metrics(tmp_path):
+    with TestClient(create_app(tmp_path / "simulation.sqlite3")) as client:
+        response = client.post(
+            "/api/simulate",
+            json={
+                "purchase_amount": 1_001,
+                "first_payment_date": "2026-12-01",
+                "late_days": [0, 1, 0, 0],
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["total_scheduled"] == 1_001
+        assert response.json()["late_count"] == 1
+        assert client.get("/api/metrics").json() == {
+            "assessments": 0,
+            "simulations": 1,
+            "total_events": 1,
+        }
+
+
+def test_invalid_delay_days_are_rejected_by_api(tmp_path):
+    with TestClient(create_app(tmp_path / "invalid.sqlite3")) as client:
+        response = client.post(
+            "/api/simulate",
+            json={
+                "purchase_amount": 1_000,
+                "first_payment_date": "2026-12-01",
+                "late_days": [0, 0, 91, 0],
+            },
+        )
+
+        assert response.status_code == 422
+
+
+def test_products_endpoint_returns_full_synthetic_catalog(tmp_path):
+    with TestClient(create_app(tmp_path / "products.sqlite3")) as client:
+        response = client.get("/api/products")
+
+        assert response.status_code == 200
+        products = response.json()
+        assert len(products) == 5
+        assert {product["id"] for product in products} == {
+            "headphones",
+            "keyboard",
+            "monitor",
+            "books",
+            "backpack",
+        }
+
+
+def test_existing_sqlite_event_table_is_preserved_and_remains_writable(tmp_path):
+    database_path = tmp_path / "legacy.sqlite3"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """CREATE TABLE demo_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            outcome TEXT NOT NULL DEFAULT ''
+        )"""
     )
-    assert response.status_code == 422
+    connection.execute(
+        "INSERT INTO demo_events(created_at, event_type, outcome) VALUES (?, ?, ?)",
+        (datetime.now(timezone.utc).isoformat(), "assessment", "approved"),
+    )
+    connection.commit()
+    connection.close()
+
+    with TestClient(create_app(database_path)) as client:
+        assert client.get("/api/metrics").json() == {
+            "assessments": 1,
+            "simulations": 0,
+            "total_events": 1,
+        }
+        response = client.post(
+            "/api/simulate",
+            json={
+                "purchase_amount": 4_000,
+                "first_payment_date": "2026-12-01",
+                "late_days": [0, 0, 0, 0],
+            },
+        )
+        assert response.status_code == 200
+        assert client.get("/api/metrics").json() == {
+            "assessments": 1,
+            "simulations": 1,
+            "total_events": 2,
+        }
 
 
-def test_products_endpoint_returns_full_synthetic_catalog():
-    client = TestClient(api.app)
-    response = client.get("/api/products")
+def test_event_metrics_persist_after_application_restart(tmp_path):
+    database_path = tmp_path / "persistent.sqlite3"
 
-    assert response.status_code == 200
-    products = response.json()
-    assert len(products) == 5
-    assert {product["id"] for product in products} == {
-        "headphones",
-        "keyboard",
-        "monitor",
-        "books",
-        "backpack",
-    }
+    with TestClient(create_app(database_path)) as first_client:
+        response = first_client.post("/api/assess", json=_assessment_payload())
+        assert response.status_code == 200
+
+    with TestClient(create_app(database_path)) as second_client:
+        assert second_client.get("/api/metrics").json() == {
+            "assessments": 1,
+            "simulations": 0,
+            "total_events": 1,
+        }
