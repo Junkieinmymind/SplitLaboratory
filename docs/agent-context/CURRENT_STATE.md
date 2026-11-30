@@ -1,0 +1,112 @@
+# SplitLab — текущее состояние проекта
+
+> Последняя проверка: 30 ноября 2026 года. Это снимок состояния веток и Pull Requests на указанную дату; перед началом новой задачи проверь GitHub ещё раз.
+
+## 1. Назначение продукта
+
+SplitLab — учебный BNPL-прототип по кейсу «Купи сейчас — заплати потом». Это демонстрационная система, а не настоящий кредитор, платёжный сервис или кредитный скоринг.
+
+Целевой пользовательский путь:
+
+Маркетплейс вымышленных товаров → заявка → детерминированная оценка лимита → простое объяснение → учебная покупка → четыре недельных платежа → симуляция задержки → напоминание → история операций.
+
+Используются только синтетические данные. Реальных списаний, банковских интеграций и реальных финансовых анкет нет.
+
+## 2. Что реализовано в исходном прототипе
+
+- FastAPI приложение и API:
+  - `GET /api/health`
+  - `GET /api/products`
+  - `POST /api/assess`
+  - `POST /api/simulate`
+  - `GET /api/metrics`
+- Каталог из пяти вымышленных товаров.
+- Детерминированный риск-движок в `src/splitlab/risk.py`.
+- Underwriter рассчитывает все числовые значения; Explainer формирует текстовое объяснение.
+- Шаблонное объяснение работает без GigaChat credentials; GigaChat и LangGraph — optional.
+- Симулятор делит покупку на четыре недельных платежа и показывает искусственные задержки.
+- Дополнительный Telegram-бот на aiogram.
+- Тесты, Ruff, GitHub Actions, Docker и синтетический CSV из 50 сценариев.
+
+## 3. Состояние хранения данных
+
+В исходном варианте SQLite использовался только для агрегированных событий `demo_events` (тип события, результат, дата). Сырые значения дохода, расходов и обязательств не сохраняются.
+
+В ветке `feature/tortoise-orm-foundation` и зависящем от неё PR #10 текущий event storage переведён на Tortoise ORM:
+- модель `DemoEvent` отображает существующую таблицу `demo_events`;
+- Tortoise подключается через FastAPI lifespan;
+- запись событий и подсчёт метрик выполняются асинхронно;
+- тест проверяет, что старая таблица и накопленные события остаются читаемыми.
+
+**Важно:** ORM-фундамент пока не слит в интеграционную ветку. Модели `DemoAccount`, `Purchase`, `Installment` и `LedgerEntry` ещё не реализованы. Их разработка относится к Issue #2. Не утверждай, что баланс и история платежей уже работают.
+
+## 4. AI-агенты внутри продукта
+
+Сейчас продуктовая цепочка содержит Underwriter и Explainer. Reminder Agent пока не реализован. Его задача — определять напоминания по фактическим срокам и статусам платежей, а не придумывать их через LLM.
+
+## 5. Стек и инструменты
+
+| Область | Текущее состояние |
+|---|---|
+| Python | 3.12 |
+| Зависимости | `uv 0.13.10`, `pyproject.toml`, `uv.lock` в PR #8 |
+| Backend | FastAPI |
+| Валидация | Pydantic |
+| База | SQLite |
+| ORM | Tortoise ORM 1.1.9 в PR #10 |
+| AI | Optional GigaChat и LangGraph |
+| Telegram | Optional aiogram |
+| Frontend | Статические HTML/CSS/JS, сейчас раздаёт FastAPI |
+| Vite + Nginx | Не внедрены; это отдельная будущая архитектурная задача |
+| ORM migrations | Отдельный версионируемый workflow для новых сущностей ещё не подготовлен |
+
+## 6. Pull Requests и интеграционные ветки
+
+Проверено 30.11.2026:
+
+| PR | Ветка → база | Состояние | Содержание |
+|---|---|---|---|
+| [#1](https://github.com/Junkieinmymind/SplitLaboratory/pull/1) | `feat/splitlab-demo-platform` → `main` | Open, не merged | Исходный прототип и пять ролевых Copilot-профилей |
+| [#8](https://github.com/Junkieinmymind/SplitLaboratory/pull/8) | `feature/uv-package-management` → `feat/splitlab-demo-platform` | Open, не merged | Переход на uv, lock-файл, Docker и CI |
+| [#10](https://github.com/Junkieinmymind/SplitLaboratory/pull/10) | `feature/tortoise-orm-foundation` → `feature/uv-package-management` | Open, не merged | Tortoise ORM для `demo_events` |
+
+Текущая рабочая ветка этой документации — `feature/agent-shared-memory`; она основана на `feature/tortoise-orm-foundation`. PR с файловой памятью будет стековым поверх PR #10.
+
+Порядок интеграции веток: PR #8 → PR #10 → PR с файловой памятью. PR #1 остаётся отдельным открытым PR из исходной feature-ветки в main. Не вливай PR самостоятельно.
+
+## 7. Issues и владельцы
+
+| Issue | Направление | Человек-владелец | Состояние на дату проверки |
+|---|---|---|---|
+| [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @susejjj | Open; ORM обязателен |
+| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @ksenia-chop | Open |
+| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @kraxmal123097 | Open; зависит от контракта Backend |
+| [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
+| [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @KotesNaiomnik | Open |
+
+Текущая проверка разрешений:
+- @susejjj — Write.
+- @ksenia-chop — Write.
+- @kraxmal123097 — Write.
+- @LirikaLis — Write.
+- @KotesNaiomnik — Read; для push и PR ему нужно выдать Write.
+
+## 8. Ролевые AI-профили
+
+Пять профилей лежат в `.github/agents/`:
+- `backend-engineer.agent.md`
+- `risk-data-analyst.agent.md`
+- `ai-integration-engineer.agent.md`
+- `frontend-telegram-ux.agent.md`
+- `qa-devops-engineer.agent.md`
+
+Это профили поведения и области ответственности, а не автоматически запущенные процессы. Каждый участник должен открыть репозиторий в поддерживаемом IDE, выбрать профиль и передать ему свой Issue либо скопировать профиль в свой AI-инструмент. Координация происходит через GitHub Issues, ветки, PR и общую файловую память.
+
+## 9. Известные ограничения и незакрытые пробелы
+
+- Reminder Agent ещё не реализован.
+- Балансы, покупки и отдельные платежи ещё не хранятся в БД.
+- Текущий 50-case тестовый CSV нужно сделать независимым от функции, которую он проверяет: Issue #3.
+- Формула лимита — учебная эвристика, не банковская политика.
+- GigaChat и Telegram требуют credentials и не считаются live-проверенными только потому, что адаптеры присутствуют.
+- Vite/Nginx и разбиение FastAPI на APIRouter не входят в текущий объём PR #8/#10/#11.

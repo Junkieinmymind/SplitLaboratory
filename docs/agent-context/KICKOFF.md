@@ -1,0 +1,73 @@
+# Старт пяти AI-помощников SplitLab
+
+Этот файл предназначен для участников команды. Каждый человек запускает собственного AI-помощника в своей IDE или AI-сервисе. Профиль роли находится в `.github/agents/`; общий контекст — в `docs/agent-context/`.
+
+## Общие шаги для всех
+
+1. Открой рабочую копию репозитория на ветке `feature/agent-shared-memory` (или более новой интеграционной ветке, которую подтвердил Product Owner).
+2. Установи окружение: `uv sync --locked --extra dev`.
+3. Открой профиль своей роли из таблицы ниже.
+4. В Copilot Chat / поддерживаемой IDE выбери соответствующий workspace agent. В Claude, ChatGPT или GigaChat передай файл профиля и этот общий контекст.
+5. Передай агенту свой GitHub Issue и попроси выполнить стартовый prompt из плана.
+6. Сначала опубликуй план/контракт в Issue. Не начинай изменения общих API-контрактов и риск-модели без согласования Product Owner.
+
+## Направления и стартовые задания
+
+### 1. Backend — @susejjj
+
+- Профиль: [Backend Engineer](../../.github/agents/backend-engineer.agent.md)
+- Issue: [#2 — учебные счета и журнал платежей](https://github.com/Junkieinmymind/SplitLaboratory/issues/2)
+- План: [SL-02](plans/SL-02-backend-wallet-ledger.md)
+
+**Стартовый prompt:**
+
+> Ты — Backend Engineer SplitLab. Прочитай AGENTS.md, docs/agent-context/README.md, CURRENT_STATE.md, DECISIONS.md, свой план и GitHub Issue #2. Учти, что PR #10 вводит Tortoise ORM для DemoEvent, но ещё не слит; эта ветка уже содержит его код. Сначала предложи компактную схему DemoAccount, Purchase, Installment и LedgerEntry, API-контракт, транзакционные границы, правила идемпотентности и миграционный подход. Не меняй файлы и не создавай PR до согласования схемы с Product Owner. Оставь план в Issue #2.
+
+### 2. Risk & Data — @ksenia-chop
+
+- Профиль: [Risk & Data Analyst](../../.github/agents/risk-data-analyst.agent.md)
+- Issue: [#3 — независимый benchmark 50 заявок](https://github.com/Junkieinmymind/SplitLaboratory/issues/3)
+- План: [SL-03](plans/SL-03-risk-benchmark.md)
+
+**Стартовый prompt:**
+
+> Ты — Risk & Data Analyst SplitLab. Прочитай общую файловую память, свой профиль и Issue #3. Проверь генератор CSV и evaluator, объясни circular validation и предложи независимую decision table для 50 синтетических сценариев. Сначала представь правила разметки, матрицу случаев и способ расчёта accuracy/confusion matrix в Issue #3. Не меняй risk.py и коэффициенты: дождись согласования Product Owner по эталонной методике.
+
+### 3. AI Integration — @kraxmal123097
+
+- Профиль: [AI Integration Engineer](../../.github/agents/ai-integration-engineer.agent.md)
+- Issue: [#4 — Reminder Agent](https://github.com/Junkieinmymind/SplitLaboratory/issues/4)
+- План: [SL-04](plans/SL-04-reminder-agent.md)
+
+**Стартовый prompt:**
+
+> Ты — AI Integration Engineer SplitLab. Прочитай общую память, профиль и Issue #4. Напиши проектный контракт Reminder Agent: какие поля графика платежей он читает, как детерминированно различает предстоящий и просроченный платёж, как обеспечивает идемпотентность и как формирует шаблонное напоминание. Согласуй поля с Backend и Frontend через Issue. Не додумывай даты/суммы и не отправляй реальные сообщения. Пока Backend не утвердил контракт, ограничься планом и чистой тестируемой логикой без подключения к БД.
+
+### 4. Frontend / Telegram UX — @LirikaLis
+
+- Профиль: [Frontend & Telegram UX](../../.github/agents/frontend-telegram-ux.agent.md)
+- Issue: [#5 — баланс, график и уведомления](https://github.com/Junkieinmymind/SplitLaboratory/issues/5)
+- План: [SL-05](plans/SL-05-frontend-wallet-ui.md)
+
+**Стартовый prompt:**
+
+> Ты — Frontend & Telegram UX SplitLab. Прочитай общую память, профиль и Issue #5. Составь карту экранов и UX-состояний для демо-баланса, покупки, четырёх платежей, истории и нейтрального напоминания. Перечисли необходимые endpoints/поля и согласуй контракт с Backend и AI Engineer до кодирования. Не реализуй Vite/Nginx в этой задаче: это отдельное архитектурное решение на будущее. Не храни финансовые поля в localStorage.
+
+### 5. QA / DevOps — @KotesNaiomnik
+
+- Профиль: [QA & DevOps Engineer](../../.github/agents/qa-devops-engineer.agent.md)
+- Issue: [#6 — E2E и Docker smoke](https://github.com/Junkieinmymind/SplitLaboratory/issues/6)
+- План: [SL-06](plans/SL-06-qa-e2e.md)
+
+**Стартовый prompt:**
+
+> Ты — QA & DevOps Engineer SplitLab. Прочитай общую память, профиль и Issue #6. Подготовь матрицу сквозных сценариев и тестовый план для каталога, оценки лимита, учебной покупки, четырёх платежей, просрочки, Reminder Agent, истории и Docker health check. Пока у тебя только Read-доступ, поэтому не пытайся push/PR; оставь план и блокеры в Issue #6. После получения Write можешь создать отдельную ветку и PR.
+
+## Важные правила
+
+- Человек-владелец проверяет и принимает результат AI.
+- AI не должен менять чужие файлы без согласования владельца области.
+- Каждый агент использует отдельную ветку и PR.
+- Общие решения фиксируются в Issue и затем в DECISIONS.md после одобрения.
+- Если профиль не отображается в GitHub Copilot, открой репозиторий в VS Code и используй workspace profile из `.github/agents/`; для другого AI передай текст профиля вручную.
+- Не вставляй ключи GigaChat, Telegram tokens или другие секреты в prompt и общую память.

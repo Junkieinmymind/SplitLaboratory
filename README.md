@@ -108,6 +108,10 @@ SQLite access is implemented with Tortoise ORM. The current `demo_events` table 
 | POST | /api/simulate | Четыре платежа и задержки |
 | GET | /api/metrics | Агрегированные счётчики событий |
 
+## Общая файловая память AI
+
+Общий контекст для участников и AI-помощников хранится в `docs/agent-context/`: текущее состояние, принятые решения, планы по Issues и стартовые prompts. Все AI-профили обязаны читать эти файлы перед работой. Правила обновления и источники истины описаны в [README общей памяти](docs/agent-context/README.md).
+
 ## Командные AI-агенты
 
 В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
