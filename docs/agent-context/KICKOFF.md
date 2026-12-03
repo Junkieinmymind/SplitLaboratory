@@ -17,17 +17,17 @@
 
 | Участник | Имя ветки | Issue |
 |---|---|---|
-| @susejjj | `feature/SL-backend-wallet-ledger` | #2 |
-| @ksenia-chop | `feature/SL-risk-independent-benchmark` | #3 |
-| @kraxmal123097 | `feature/SL-reminder-agent` | #4 |
+| @Ksenia-chop | `feature/SL-backend-wallet-ledger` | #2 |
+| @susejjj | `feature/SL-risk-independent-benchmark` | #3 |
+| @KotesNaiomnik | `feature/SL-reminder-agent` | #4 |
 | @LirikaLis | `feature/SL-frontend-wallet-reminders` | #5 |
-| @KotesNaiomnik | `feature/SL-e2e-qa-docker` | #6 |
+| @kraxmal123097 | `feature/SL-e2e-qa-docker` | #6 |
 
 Перед созданием ветки синхронизируй `feature/agent-shared-memory` (`git pull`). В PR укажи `Closes #<номер задачи>`, кратко перечисли изменения и реальные команды проверок.
 
 ## Направления и стартовые задания
 
-### 1. Backend — @susejjj
+### 1. Backend — @Ksenia-chop
 
 - Профиль: [Backend Engineer](../../.github/agents/backend-engineer.agent.md)
 - Issue: [#2 — учебные счета и журнал платежей](https://github.com/Junkieinmymind/SplitLaboratory/issues/2)
@@ -37,7 +37,7 @@
 
 > Ты — Backend Engineer SplitLab. Прочитай AGENTS.md, docs/agent-context/README.md, CURRENT_STATE.md, DECISIONS.md, свой план и GitHub Issue #2. Учти, что PR #10 вводит Tortoise ORM для DemoEvent, но ещё не слит; эта ветка уже содержит его код. Сначала предложи компактную схему DemoAccount, Purchase, Installment и LedgerEntry, API-контракт, транзакционные границы, правила идемпотентности и миграционный подход. Не меняй файлы и не создавай PR до согласования схемы с Product Owner. Оставь план в Issue #2.
 
-### 2. Risk & Data — @ksenia-chop
+### 2. Risk & Data — @susejjj
 
 - Профиль: [Risk & Data Analyst](../../.github/agents/risk-data-analyst.agent.md)
 - Issue: [#3 — независимый benchmark 50 заявок](https://github.com/Junkieinmymind/SplitLaboratory/issues/3)
@@ -47,7 +47,7 @@
 
 > Ты — Risk & Data Analyst SplitLab. Прочитай общую файловую память, свой профиль и Issue #3. Проверь генератор CSV и evaluator, объясни circular validation и предложи независимую decision table для 50 синтетических сценариев. Сначала представь правила разметки, матрицу случаев и способ расчёта accuracy/confusion matrix в Issue #3. Не меняй risk.py и коэффициенты: дождись согласования Product Owner по эталонной методике.
 
-### 3. AI Integration — @kraxmal123097
+### 3. AI Integration — @KotesNaiomnik
 
 - Профиль: [AI Integration Engineer](../../.github/agents/ai-integration-engineer.agent.md)
 - Issue: [#4 — Reminder Agent](https://github.com/Junkieinmymind/SplitLaboratory/issues/4)
@@ -67,7 +67,7 @@
 
 > Ты — Frontend & Telegram UX SplitLab. Прочитай общую память, профиль и Issue #5. Составь карту экранов и UX-состояний для демо-баланса, покупки, четырёх платежей, истории и нейтрального напоминания. Перечисли необходимые endpoints/поля и согласуй контракт с Backend и AI Engineer до кодирования. Не реализуй Vite/Nginx в этой задаче: это отдельное архитектурное решение на будущее. Не храни финансовые поля в localStorage.
 
-### 5. QA / DevOps — @KotesNaiomnik
+### 5. QA / DevOps — @kraxmal123097
 
 - Профиль: [QA & DevOps Engineer](../../.github/agents/qa-devops-engineer.agent.md)
 - Issue: [#6 — E2E и Docker smoke](https://github.com/Junkieinmymind/SplitLaboratory/issues/6)
