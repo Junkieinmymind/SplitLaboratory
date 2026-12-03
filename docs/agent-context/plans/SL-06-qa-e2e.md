@@ -1,6 +1,6 @@
 # План SL-06 — QA / DevOps: сквозные тесты и Docker smoke
 
-- Человек-владелец: @KotesNaiomnik
+- Человек-владелец: @kraxmal123097
 - AI-профиль: `.github/agents/qa-devops-engineer.agent.md`
 - GitHub Issue: [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6)
 - Статус плана: подготовительный; у владельца на дату снимка только Read-доступ.
