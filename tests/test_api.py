@@ -167,9 +167,8 @@ def test_health_returns_service_unavailable_when_database_is_down(tmp_path, monk
         async def execute_query(self, query):
             raise RuntimeError("database unavailable")
 
-    monkeypatch.setattr("splitlab.api.connections.get", lambda alias: BrokenConnection())
-
     with TestClient(create_app(tmp_path / "unavailable.sqlite3")) as client:
+        monkeypatch.setattr("splitlab.api.connections.get", lambda alias: BrokenConnection())
         response = client.get("/api/health")
 
     assert response.status_code == 503
