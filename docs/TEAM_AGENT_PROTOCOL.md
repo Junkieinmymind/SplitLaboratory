@@ -48,11 +48,11 @@ GitHub описывает этот запуск через назначение 
 
 | Агент | Участник | Основная зона | Профиль |
 |---|---|---|---|
-| Backend Engineer | Backend Developer | API, схемы, SQLite, интеграция | [backend-engineer](../.github/agents/backend-engineer.agent.md) |
-| Risk & Data Analyst | Risk & Data Analyst | Формула, синтетические данные, метрики | [risk-data-analyst](../.github/agents/risk-data-analyst.agent.md) |
-| AI Integration Engineer | AI Engineer | GigaChat, LangGraph, промпты, fallback | [ai-integration-engineer](../.github/agents/ai-integration-engineer.agent.md) |
-| Frontend & Telegram UX | Frontend / Telegram Developer | Веб-интерфейс, Telegram UX | [frontend-telegram-ux](../.github/agents/frontend-telegram-ux.agent.md) |
-| QA & DevOps Engineer | QA / DevOps | Тесты, CI, Docker, регрессия | [qa-devops-engineer](../.github/agents/qa-devops-engineer.agent.md) |
+| Backend Engineer | @Ksenia-chop | API, схемы, SQLite, интеграция | [backend-engineer](../.github/agents/backend-engineer.agent.md) |
+| Risk & Data Analyst | @susejjj | Формула, синтетические данные, метрики | [risk-data-analyst](../.github/agents/risk-data-analyst.agent.md) |
+| AI Integration Engineer | @KotesNaiomnik | GigaChat, LangGraph, промпты, fallback | [ai-integration-engineer](../.github/agents/ai-integration-engineer.agent.md) |
+| Frontend & Telegram UX | @LirikaLis | Веб-интерфейс, Telegram UX | [frontend-telegram-ux](../.github/agents/frontend-telegram-ux.agent.md) |
+| QA & DevOps Engineer | @kraxmal123097 | Тесты, CI, Docker, регрессия | [qa-devops-engineer](../.github/agents/qa-devops-engineer.agent.md) |
 
 Product Owner / Team Lead — человек-координатор команды. Он определяет приоритет, утверждает изменения риск-модели, разрешает споры контрактов и принимает финальное решение о merge.
 
@@ -82,7 +82,7 @@ Product Owner / Team Lead — человек-координатор команд
 
 1. **Issue — единый источник задачи.** Product Owner или ответственный участник создаёт Issue из шаблона [AI agent task](../.github/ISSUE_TEMPLATE/ai-agent-task.yml), выбирает роль, владельца, критерии приёмки и зависимости.
 2. **Один владелец — одна задача.** В Issue явно указывается человек, который отвечает за результат, даже если код пишет AI.
-3. **Изолированная ветка.** Каждый участник работает в собственной ветке вида feature/SL-12-short-name. Пока стартовый PR #1 не объединён, базой служит его интеграционная ветка feat/splitlab-demo-platform; после merge базой становится main.
+3. **Изолированная ветка.** Для текущего спринта каждый участник работает в своей ветке, созданной от `feature/agent-shared-memory`, а Pull Request направляет обратно в `feature/agent-shared-memory`. Старые задачи с базой `feat/splitlab-demo-platform` нужно согласовать с Product Owner перед использованием.
 4. **Узкая область изменений.** Агент сначала сообщает план и список файлов. Если задача требует файлов другой роли, он оставляет запрос в Issue и дожидается согласования.
 5. **Handoff через GitHub.** Передача другому агенту оформляется комментарием в Issue по шаблону docs/AGENT_HANDOFF_TEMPLATE.md, а не неформальным сообщением между AI-сессиями.
 6. **Pull Request и review.** PR ссылается на Issue, описывает поведение, тесты, ограничения и следующего участника. QA проверяет, профильный владелец ревьюит свою область, Product Owner принимает решение о merge.
