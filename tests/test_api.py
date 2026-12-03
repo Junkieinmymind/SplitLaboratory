@@ -136,3 +136,16 @@ def test_event_metrics_persist_after_application_restart(tmp_path):
             "simulations": 0,
             "total_events": 1,
         }
+ 
+def test_boolean_money_values_and_delays_are_rejected(tmp_path):
+    with TestClient(create_app(tmp_path / "strict-values.sqlite3")) as client:
+        assessment = _assessment_payload()
+        assessment["income"] = True
+        assert client.post("/api/assess", json=assessment).status_code == 422
+
+        simulation = {
+            "purchase_amount": 1_000,
+            "first_payment_date": "2026-12-01",
+            "late_days": [0, 0, True, 0],
+        }
+        assert client.post("/api/simulate", json=simulation).status_code == 422
