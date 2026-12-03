@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from tortoise import connections
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from tortoise import connections
 from tortoise.contrib.fastapi import RegisterTortoise
 
 from splitlab.agents import run_assessment
