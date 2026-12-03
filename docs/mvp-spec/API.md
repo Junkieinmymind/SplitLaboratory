@@ -114,7 +114,7 @@ HTTP 201 для underwriting application означает, что заявка �
 
 Ответ включает application, decision, reasons, explanation и при одобрении order/plan/installments. При отказе заявка может быть сохранена, но заказ и план не создаются. Формула берётся только из Risk Engine.
 
-Если C5 принято: active overdue возвращает rejected + reason ACTIVE_OVERDUE/OVERDUE_ACTIVE, без создания заказа и графика. Это не меняет числовую формулу лимита.
+Если C5 принято: active overdue возвращает rejected + reason OVERDUE_ACTIVE, без создания заказа и графика. Это не меняет числовую формулу лимита.
 
 ## 8. Заказы, план и платежи
 
