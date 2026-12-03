@@ -1,6 +1,6 @@
 # План SL-02 — Backend: учебные счета и журнал платежей
 
-- Человек-владелец: @susejjj
+- Человек-владелец: @Ksenia-chop
 - AI-профиль: `.github/agents/backend-engineer.agent.md`
 - GitHub Issue: [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2)
 - Статус плана: подготовительный; схема требует одобрения Product Owner.
