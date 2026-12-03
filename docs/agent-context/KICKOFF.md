@@ -36,7 +36,7 @@
 
 **Стартовый prompt:**
 
-> Ты — Backend Engineer SplitLab. Прочитай AGENTS.md, docs/agent-context/README.md, CURRENT_STATE.md, DECISIONS.md, свой план и GitHub Issue #2. Учти, что PR #10 вводит Tortoise ORM для DemoEvent и остаётся открытым, но его код уже включён в текущую базовую ветку. Используй утверждённые целевые контракты docs/mvp-spec/DATABASE.md и docs/mvp-spec/API.md как исходную спецификацию. Сверь их с существующей моделью DemoEvent и миграционными ограничениями, затем реализуй недостающие DemoAccount, Purchase, Installment и LedgerEntry с атомарными операциями и тестами в своей ветке. Не придумывай новые поля и endpoints вне контракта; если найдёшь неразрешимое противоречие, опиши его в существующем Issue #2, не создавая отдельный Issue для согласования.
+> Ты — Backend Engineer SplitLab. Прочитай AGENTS.md, docs/agent-context/README.md, CURRENT_STATE.md, DECISIONS.md, свой план и GitHub Issue #2. Учти, что PR #10 вводит Tortoise ORM для DemoEvent и остаётся открытым, но его код уже включён в текущую базовую ветку. Используй утверждённые целевые контракты docs/mvp-spec/DATABASE.md и docs/mvp-spec/API.md как исходную спецификацию. Сверь их с существующей моделью DemoEvent и миграционными ограничениями, затем реализуй относящиеся к Issue #2 модели `wallets`, `wallet_transactions`, `orders`, `payment_plans`, `installments` и `payments` с атомарными операциями и тестами в своей ветке. Не придумывай новые поля и endpoints вне контракта; если найдёшь неразрешимое противоречие, опиши его в существующем Issue #2, не создавая отдельный Issue для согласования.
 
 ### 2. Risk & Data — @susejjj
 
