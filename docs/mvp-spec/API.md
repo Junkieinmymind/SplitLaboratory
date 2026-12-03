@@ -45,7 +45,7 @@
 | RULE_KEY_UNKNOWN | 404 | ключ риска не разрешён |
 | PROFILE_CONSENT_REQUIRED | 422 | пользователь запросил сохранение профиля без opt-in |
 
-HTTP 201 для underwriting application означает, что заявка создана и по ней записан business result, в том числе rejected. При ACTIVE_OVERDUE заявка может сохраняться как rejected, но order и payment plan не создаются.
+HTTP 201 для underwriting application означает, что заявка создана и по ней записан business result, в том числе rejected. При OVERDUE_ACTIVE заявка может сохраняться как rejected, но order и payment plan не создаются.
 
 ## 3. Авторизация — CONDITIONAL C1
 
