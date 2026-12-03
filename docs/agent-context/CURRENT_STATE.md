@@ -38,7 +38,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - запись событий и подсчёт метрик выполняются асинхронно;
 - тест проверяет, что старая таблица и накопленные события остаются читаемыми.
 
-**Важно:** Tortoise ORM и модель `DemoEvent` присутствуют в `feature/agent-shared-memory` через базовую ветку `feature/tortoise-orm-foundation`; PR #10 всё ещё открыт и эти изменения ещё не попали в `main`. Модели `DemoAccount`, `Purchase`, `Installment` и `LedgerEntry` не реализованы. Их разработка относится к Issue #2. Не утверждай, что баланс и история платежей уже работают.
+**Важно:** Tortoise ORM и модель `DemoEvent` присутствуют в `feature/agent-shared-memory` через базовую ветку `feature/tortoise-orm-foundation`; PR #10 всё ещё открыт и эти изменения ещё не попали в `main`. Целевые модели `wallets`, `wallet_transactions`, `orders`, `payment_plans`, `installments` и `payments` ещё не реализованы. Их разработка относится к Issue #2; использовать имена и поля из `docs/mvp-spec/DATABASE.md`, не вводить параллельные `DemoAccount`/`LedgerEntry`. Не утверждай, что баланс и история платежей уже работают.
 
 ## 4. AI-агенты внутри продукта
 
