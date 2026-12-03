@@ -73,6 +73,16 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 Текущая рабочая ветка этой документации — `feature/agent-shared-memory`; она основана на `feature/tortoise-orm-foundation`. PR с файловой памятью будет стековым поверх PR #10.
 
+Рабочие ветки участников созданы 04.12.2026 от `feature/agent-shared-memory`; их PR должны быть направлены обратно в эту интеграционную ветку:
+
+| Участник | Рабочая ветка | Issue |
+|---|---|---|
+| @susejjj | `feature/SL-backend-wallet-ledger` | #2 |
+| @ksenia-chop | `feature/SL-risk-independent-benchmark` | #3 |
+| @kraxmal123097 | `feature/SL-reminder-agent` | #4 |
+| @LirikaLis | `feature/SL-frontend-wallet-reminders` | #5 |
+| @KotesNaiomnik | `feature/SL-e2e-qa-docker` | #6 |
+
 Порядок интеграции веток: PR #8 → PR #10 → PR с файловой памятью. PR #1 остаётся отдельным открытым PR из исходной feature-ветки в main. Не вливай PR самостоятельно.
 
 ## 7. Issues и владельцы
