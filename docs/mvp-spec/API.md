@@ -40,7 +40,7 @@
 | VERSION_CONFLICT | 409 | устаревшая версия объекта |
 | INSUFFICIENT_FUNDS | 409 | недостаточно виртуального баланса |
 | IDEMPOTENCY_CONFLICT | 409 | ключ использован для другой операции |
-| ACTIVE_OVERDUE | 201 business result | новая заявка отклонена по отдельному eligibility-правилу C5 |
+| OVERDUE_ACTIVE (reason code) | 201 business result | заявка отклонена по отдельному eligibility-правилу C5; это не transport error |
 | PRODUCT_INACTIVE | 422 | товар снят с продажи |
 | RULE_KEY_UNKNOWN | 404 | ключ риска не разрешён |
 | PROFILE_CONSENT_REQUIRED | 422 | пользователь запросил сохранение профиля без opt-in |
