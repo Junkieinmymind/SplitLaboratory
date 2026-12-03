@@ -14,7 +14,12 @@ HistoryStatus = Literal["on_time", "no_history", "late"]
 class AssessmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    income: int = Field(strict=True, ge=0, le=100_000_000, description="Monthly income in RUB")
+    income: int = Field(
+        strict=True,
+        ge=0,
+        le=100_000_000,
+        description="Monthly income in RUB",
+    )
     monthly_expenses: int = Field(strict=True, ge=0, le=100_000_000)
     existing_obligations: int = Field(strict=True, ge=0, le=100_000_000)
     history: HistoryStatus = "no_history"
