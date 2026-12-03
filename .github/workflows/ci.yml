@@ -42,3 +42,10 @@ jobs:
 
       - name: Build Docker image
         run: docker build --tag splitlab:test .
+
+      - name: Build Python wheel
+        run: uv build --wheel --out-dir dist
+
+      - name: Verify packaged catalogue
+        run: |
+          python -c "import pathlib, zipfile; wheel = next(pathlib.Path('dist').glob('*.whl')); archive = zipfile.ZipFile(wheel); assert 'splitlab/data/products.json' in archive.namelist(), 'product catalogue missing from wheel'; print('Product catalogue included in wheel')"
