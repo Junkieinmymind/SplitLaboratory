@@ -1,4 +1,5 @@
 import sqlite3
+from importlib.resources import files
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -149,3 +150,26 @@ def test_boolean_money_values_and_delays_are_rejected(tmp_path):
             "late_days": [0, 0, True, 0],
         }
         assert client.post("/api/simulate", json=simulation).status_code == 422
+
+def test_product_catalog_is_part_of_the_installed_package():
+    catalog = files("splitlab").joinpath("data", "products.json")
+    assert catalog.is_file()
+    product_ids = {
+        item["id"]
+        for item in __import__("json").loads(catalog.read_text(encoding="utf-8"))
+    }
+    assert product_ids == {"headphones", "keyboard", "monitor", "books", "backpack"}
+
+
+def test_health_returns_service_unavailable_when_database_is_down(tmp_path, monkeypatch):
+    class BrokenConnection:
+        async def execute_query(self, query):
+            raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr("splitlab.api.connections.get", lambda alias: BrokenConnection())
+
+    with TestClient(create_app(tmp_path / "unavailable.sqlite3")) as client:
+        response = client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "database_unavailable"
