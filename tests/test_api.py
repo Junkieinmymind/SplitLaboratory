@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from importlib.resources import files
 from datetime import datetime, timezone
@@ -156,7 +157,7 @@ def test_product_catalog_is_part_of_the_installed_package():
     assert catalog.is_file()
     product_ids = {
         item["id"]
-        for item in __import__("json").loads(catalog.read_text(encoding="utf-8"))
+        for item in json.loads(catalog.read_text(encoding="utf-8"))
     }
     assert product_ids == {"headphones", "keyboard", "monitor", "books", "backpack"}
 
