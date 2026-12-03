@@ -1,6 +1,6 @@
 # План SL-04 — AI Integration: Reminder Agent
 
-- Человек-владелец: @kraxmal123097
+- Человек-владелец: @KotesNaiomnik
 - AI-профиль: `.github/agents/ai-integration-engineer.agent.md`
 - GitHub Issue: [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4)
 - Статус плана: подготовительный; интеграция зависит от согласованного Backend-контракта.
