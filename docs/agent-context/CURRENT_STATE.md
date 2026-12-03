@@ -77,11 +77,11 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 | Участник | Рабочая ветка | Issue |
 |---|---|---|
-| @susejjj | `feature/SL-backend-wallet-ledger` | #2 |
-| @ksenia-chop | `feature/SL-risk-independent-benchmark` | #3 |
-| @kraxmal123097 | `feature/SL-reminder-agent` | #4 |
+| @Ksenia-chop | `feature/SL-backend-wallet-ledger` | #2 |
+| @susejjj | `feature/SL-risk-independent-benchmark` | #3 |
+| @KotesNaiomnik | `feature/SL-reminder-agent` | #4 |
 | @LirikaLis | `feature/SL-frontend-wallet-reminders` | #5 |
-| @KotesNaiomnik | `feature/SL-e2e-qa-docker` | #6 |
+| @kraxmal123097 | `feature/SL-e2e-qa-docker` | #6 |
 
 Порядок интеграции веток: PR #8 → PR #10 → PR с файловой памятью. PR #1 остаётся отдельным открытым PR из исходной feature-ветки в main. Не вливай PR самостоятельно.
 
@@ -89,11 +89,11 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 | Issue | Направление | Человек-владелец | Состояние на дату проверки |
 |---|---|---|---|
-| [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @susejjj | Open; ORM обязателен |
-| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @ksenia-chop | Open |
-| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @kraxmal123097 | Open; зависит от контракта Backend |
+| [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @Ksenia-chop | Open; ORM обязателен |
+| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Open |
+| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; зависит от контракта Backend |
 | [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
-| [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @KotesNaiomnik | Open |
+| [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @kraxmal123097 | Open |
 | [#11](https://github.com/Junkieinmymind/SplitLaboratory/issues/11) | Общая файловая память и onboarding AI | Product Owner | Open; реализация в PR #12 |
 
 Текущая проверка разрешений:
@@ -103,7 +103,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - @LirikaLis — Write.
 - @KotesNaiomnik — Write (проверено 04.12.2026).
 
-Проверка 04.12.2026: все пять участников имеют Write-доступ. Issue #6 назначен @KotesNaiomnik.
+Проверка 04.12.2026: все пять участников имеют Write-доступ. Issue #6 назначен @kraxmal123097.
 
 ## 8. Ролевые AI-профили
 
