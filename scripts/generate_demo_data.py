@@ -1,4 +1,4 @@
-"""Generate 50 deterministic synthetic evaluation cases."""
+"""Generate 50 deterministic regression fixtures from the current risk engine."""
 import csv
 from pathlib import Path
 
@@ -45,7 +45,7 @@ def main():
                     "expected_approved": str(result.approved).lower(),
                 }
             )
-    print(f"Generated 50 synthetic cases: {OUT}")
+    print(f"Generated 50 self-consistency regression fixtures: {OUT}")
 
 
 if __name__ == "__main__":
