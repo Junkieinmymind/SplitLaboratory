@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -92,7 +93,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
 
     @application.post("/api/assess")
     async def assess(payload: AssessmentRequest) -> dict[str, Any]:
-        result = run_assessment(payload.model_dump())
+        result = await asyncio.to_thread(run_assessment, payload.model_dump())
         decision = result["decision"]
         await record_event(
             "assessment",
