@@ -124,3 +124,14 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Формула лимита — учебная эвристика, не банковская политика.
 - GigaChat и Telegram требуют credentials и не считаются live-проверенными только потому, что адаптеры присутствуют.
 - Vite/Nginx и разбиение FastAPI на APIRouter не входят в текущий объём PR #8/#10/#11.
+
+
+## 10. Целевая спецификация MVP (04.12.2026)
+
+Создан RFC по материалам участника: docs/mvp-spec/ (ARCHITECTURE, DATABASE, API, AI_CONTEXT, DECISIONS_PENDING). Он описывает целевой MVP поверх текущего прототипа, а не реализованное состояние.
+
+- GitHub review: [Issue #13](https://github.com/Junkieinmymind/SplitLaboratory/issues/13), назначен всем пяти профильным владельцам.
+- Документационная ветка: docs/mvp-spec-integration, базовая ветка feature/agent-shared-memory.
+- Условное согласование Product Owner запросил для: Auth/JWT/roles (C1), хранения только синтетического демо-профиля при opt-in (C2), блокировки новой заявки при активной просрочке (C5), admin allowlist risk config с audit/version (C6), выравнивания Python/dependency policy (C7).
+- Не утверждены: пеня 10%, автосписание/виртуальное время, миграция на React/Vite и удаление legacy API.
+- Код проекта не менялся в рамках RFC; текущая реализация остаётся прежней.
