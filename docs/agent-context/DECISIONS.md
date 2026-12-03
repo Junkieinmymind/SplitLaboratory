@@ -45,3 +45,8 @@
 - Статус: принято для текущего командного workflow; файлы добавляются в PR #12
 - Решение: состояние проекта, принятые решения и рабочие планы хранятся в `docs/agent-context/`. Эта память — общая проектная опора, а не замена исходному коду, Issues или внутренним возможностям отдельных моделей.
 - Обновление: через Pull Request; Product Owner утверждает изменения в CURRENT_STATE и DECISIONS.
+
+
+## Предложения, ещё не являющиеся решениями
+
+Условные направления C1, C2, C5, C6 и C7 вынесены в [docs/mvp-spec/DECISIONS_PENDING.md](../mvp-spec/DECISIONS_PENDING.md) и [GitHub Issue #13](https://github.com/Junkieinmymind/SplitLaboratory/issues/13). Не считать их утверждёнными до согласия профильных владельцев и отдельной фиксации Product Owner.
