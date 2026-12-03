@@ -38,8 +38,10 @@ async def main() -> None:
             history="no_history",
             requested_amount=10_000,
         )
+
         def format_rubles(value: int) -> str:
             return f"{value:,}".replace(",", " ")
+
         status = "проходит" if decision.approved else "не проходит"
         await message.answer(
             "Демо-сценарий: доход 90 000 ₽, расходы 35 000 ₽, обязательства "
