@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 
 HistoryStatus = Literal["on_time", "no_history", "late"]
@@ -14,19 +14,19 @@ HistoryStatus = Literal["on_time", "no_history", "late"]
 class AssessmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    income: int = Field(ge=0, le=100_000_000, description="Monthly income in RUB")
-    monthly_expenses: int = Field(ge=0, le=100_000_000)
-    existing_obligations: int = Field(ge=0, le=100_000_000)
+    income: int = Field(strict=True, ge=0, le=100_000_000, description="Monthly income in RUB")
+    monthly_expenses: int = Field(strict=True, ge=0, le=100_000_000)
+    existing_obligations: int = Field(strict=True, ge=0, le=100_000_000)
     history: HistoryStatus = "no_history"
-    requested_amount: int = Field(gt=0, le=100_000_000)
+    requested_amount: int = Field(strict=True, gt=0, le=100_000_000)
 
 
 class SimulationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    purchase_amount: int = Field(gt=0, le=100_000_000)
+    purchase_amount: int = Field(strict=True, gt=0, le=100_000_000)
     first_payment_date: date
-    late_days: list[int] = Field(
+    late_days: list[StrictInt] = Field(
         default_factory=lambda: [0, 0, 0, 0], min_length=4, max_length=4
     )
 
