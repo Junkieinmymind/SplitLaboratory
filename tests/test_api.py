@@ -1,7 +1,7 @@
 import json
 import sqlite3
-from importlib.resources import files
 from datetime import datetime, timezone
+from importlib.resources import files
 
 from fastapi.testclient import TestClient
 
@@ -152,6 +152,7 @@ def test_boolean_money_values_and_delays_are_rejected(tmp_path):
         }
         assert client.post("/api/simulate", json=simulation).status_code == 422
 
+
 def test_product_catalog_is_part_of_the_installed_package():
     catalog = files("splitlab").joinpath("data", "products.json")
     assert catalog.is_file()
@@ -159,7 +160,13 @@ def test_product_catalog_is_part_of_the_installed_package():
         item["id"]
         for item in json.loads(catalog.read_text(encoding="utf-8"))
     }
-    assert product_ids == {"headphones", "keyboard", "monitor", "books", "backpack"}
+    assert product_ids == {
+        "headphones",
+        "keyboard",
+        "monitor",
+        "books",
+        "backpack",
+    }
 
 
 def test_health_returns_service_unavailable_when_database_is_down(tmp_path, monkeypatch):
