@@ -1,4 +1,4 @@
-"""Run the deterministic risk engine against the 50-case synthetic CSV."""
+"""Check self-generated regression fixtures; this is not an independent accuracy benchmark."""
 import csv
 from pathlib import Path
 
@@ -25,7 +25,8 @@ def main():
             result.approved_limit == int(row["expected_limit"])
             and str(result.approved).lower() == row["expected_approved"]
         )
-    print(f"Checked {len(rows)} cases: {correct}/{len(rows)} exact matches")
+    print(f"Self-consistency check: {correct}/{len(rows)} regression fixtures match")
+    print("This result is not an independent measure of model accuracy.")
     if correct != len(rows):
         raise SystemExit(1)
 
