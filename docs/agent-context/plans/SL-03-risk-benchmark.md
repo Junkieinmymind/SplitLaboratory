@@ -1,6 +1,6 @@
 # План SL-03 — Risk & Data: независимый benchmark 50 заявок
 
-- Человек-владелец: @ksenia-chop
+- Человек-владелец: @susejjj
 - AI-профиль: `.github/agents/risk-data-analyst.agent.md`
 - GitHub Issue: [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3)
 - Статус плана: подготовительный; методика эталонной разметки требует одобрения Product Owner.
