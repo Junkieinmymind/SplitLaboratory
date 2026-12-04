@@ -3,7 +3,7 @@
 - Человек-владелец: @kraxmal123097
 - AI-профиль: `.github/agents/qa-devops-engineer.agent.md`
 - GitHub Issue: [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6)
-- Статус плана: PR #16 открыт из `feature/SL-e2e-qa-docker` в `feature/agent-shared-memory`; v1 сценарии заблокированы отсутствующими модулями, CI ожидает завершения.
+- Статус плана: PR #16 открыт из `feature/SL-e2e-qa-docker` в `feature/agent-shared-memory`; CI passed, v1 сценарии заблокированы отсутствующими модулями.
 - GitHub PR: https://github.com/Junkieinmymind/SplitLaboratory/pull/16
 - Блокирующие сценарии в Issue: https://github.com/Junkieinmymind/SplitLaboratory/issues/6#issuecomment-7421587123
 
@@ -24,7 +24,7 @@
 | Просрочка | `POST /api/simulate`; цель: installment status + underwriting C5 | legacy показывает гипотетическую задержку; v1 проверяет unpaid overdue → `OVERDUE_ACTIVE`, без order/plan | Симуляция задержки реализована; реальная просрочка и C5 заблокированы |
 | Reminder Agent | Цель: `GET /api/v1/reminders` | напоминание основано на due date/status, клиент не может подменить сумму/срок; Telegram не отправляется | Заблокирован: Agent и endpoint отсутствуют |
 | История | `GET /api/metrics`; цели: `/api/v1/orders`, `/api/v1/installments`, `/api/v1/payments`, wallet transactions | legacy агрегаты сохраняются после перезапуска; v1 история пользователя изолирована и сортируется/фильтруется по контракту | Метрики реализованы; пользовательская история/ledger заблокированы |
-| Docker health | `GET /api/health` + Docker `HEALTHCHECK` | health читает SQLite; чистый контейнер healthy; API flow проходит; агрегатные события остаются после restart с тем же volume | Проверка добавлена в CI; локально требует Docker |
+| Docker health | `GET /api/health` + Docker `HEALTHCHECK` | health читает SQLite; чистый контейнер healthy; API flow проходит; агрегатные события остаются после restart с тем же volume | GitHub Actions passed; Docker CLI локально отсутствует |
 
 ### Слои и порядок тестирования
 
@@ -52,7 +52,8 @@
 - `uv run --locked --extra dev pytest` — passed: 21 tests; one upstream Starlette/httpx deprecation warning.
 - `uv build --wheel` + wheel archive assertion for `splitlab/data/products.json` — passed.
 - `python scripts/docker_smoke.py` against local Uvicorn — passed; app restart against the same temporary SQLite file also passed. This is HTTP smoke, not a Docker run.
-- Docker build/container health/volume restart smoke — not run locally; Docker CLI unavailable. CI gate added, result pending workflow execution.
+- GitHub Actions `test` on PR #16 head `d7cff94` — passed, including Docker build, healthcheck, API smoke, volume restart and wheel asset check ([workflow run](https://github.com/Junkieinmymind/SplitLaboratory/actions/runs/47406698118)).
+- Docker build/container smoke was not run locally because Docker CLI is unavailable; the CI run above provides the container verification.
 - Целевые v1 сценарии остаются заблокированными до появления кода; фиктивные роуты и тестовые подмены успешного ответа не добавлять.
 
 ## Первый результат от агента
