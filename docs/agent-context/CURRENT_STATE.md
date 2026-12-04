@@ -90,7 +90,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | Issue | Направление | Человек-владелец | Состояние на дату проверки |
 |---|---|---|---|
 | [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @Ksenia-chop | Open; ORM обязателен |
-| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Open |
+| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Documentation complete; implementation handed off to Backend. PR в `feature/SL-risk-independent-benchmark`. |
 | [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; зависит от контракта Backend |
 | [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
 | [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @kraxmal123097 | Open |
@@ -120,7 +120,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 - Reminder Agent ещё не реализован.
 - Балансы, покупки и отдельные платежи ещё не хранятся в БД.
-- Текущий 50-case тестовый CSV нужно сделать независимым от функции, которую он проверяет: Issue #3.
+- Проблема circular validation в 50-case CSV выявлена и задокументирована в Issue #3; методика независимого benchmark готова, внедрение в код — задача Backend (Issue #2/#3).
 - Формула лимита — учебная эвристика, не банковская политика.
 - GigaChat и Telegram требуют credentials и не считаются live-проверенными только потому, что адаптеры присутствуют.
 - Vite/Nginx и разбиение FastAPI на APIRouter не входят в текущий объём PR #8/#10/#11.
@@ -136,3 +136,61 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Отложены: пеня 10%, автосписание/виртуальное время, миграция на React/Vite и удаление legacy API.
 - Код проекта и зависимости не менялись в рамках документационной спецификации; реализация C1/C2/C5 остаётся отдельной backend-работой.
 - Административный Issue #13 больше не нужен и закрывается; технические задачи остаются в Issues #2–#6.
+
+
+## 11. Issue #3: Independent Benchmark (Risk & Data Analyst)
+
+**Владелец:** @susejjj (Risk & Data Analyst)  
+**Ветка:** `feature/SL-risk-independent-benchmark` (от `feature/agent-shared-memory`)  
+**Документ:** `docs/mvp-spec/RISK_INDEPENDENT_BENCHMARK.md`  
+**Статус:** Документация и методика готовы; внедрение в код передано Backend.
+
+### Суть проблемы
+
+В исходном прототипе `generate_demo_data.py` формировал `expected_limit` и `expected_approved` через ту же функцию `calculate_limit`, которую затем проверял `evaluate_demo_data.py`. Это **circular validation**: общая ошибка формулы попадала и в эталон, и в проверяемое значение, и evaluator её не видел. Тест подтверждал самосогласованность, а не независимую точность.
+
+### Что сделано
+
+- Проблема circular validation выявлена и задокументирована.
+- Подготовлена **независимая reference-процедура** (целочисленная арифметика по формуле из README, без импорта `splitlab.risk` и без вызова `calculate_limit`).
+- Независимо пересчитаны **50 синтетических сценариев** из `data/demo_cases.csv`: **50/50 совпадений, 100% rule-conformance**.
+- Добавлены **9 boundary-тестов**, закрывающих пробелы исходной выборки:
+  - точный минимум L=1000 и запросы на ±1 от лимита;
+  - переходы округления L=10000 ↔ L=10100 при k=0.75;
+  - cap-граница B=30000 ↔ B=29999;
+  - отрицательный disposable income (D=0);
+  - L=900 < 1000 (отказ по минимуму).
+- Confusion matrix по 50 сценариям: TN=33, FP=0, FN=0, TP=17, mismatches=0.
+- **Итого: 59/59 (100.0%) rule-conformance.**
+
+### Методология
+
+Формула (независимый пересчёт, не `calculate_limit`):
+1. `D = max(Income - Expenses - Obligations, 0)`
+2. `B = min(floor(D * 30 / 100), 30000)`
+3. `L* = floor(B * multiplier_percent / 10000) * 100` (multiplier: 100 / 75 / 40)
+4. Решение: `L* < 1000` → reject `limit_below_minimum`; `Requested > L*` → reject `requested_amount_exceeds_limit`; иначе approve.
+
+### Интерпретация результата
+
+Это **rule-conformance accuracy** (соответствие утверждённой детерминированной формуле), а НЕ:
+- predictive accuracy,
+- оценка кредитного риска,
+- доказательство fairness или отсутствия bias.
+
+Формула, коэффициенты, пороги и округление Risk Engine **не изменялись**.
+
+### Что передано Backend для внедрения
+
+- `data/demo_cases.csv` — зафиксировать expected-колонки как immutable fixture.
+- `scripts/generate_demo_data.py` — убрать импорт/вызов `calculate_limit`, генерировать только входы.
+- `scripts/evaluate_demo_data.py` — вызывать `calculate_limit` только для actual, сравнивать с frozen expected.
+- `tests/test_demo_data.py` — добавить анти-circular guard (FAIL, если генератор импортирует `calculate_limit`).
+- `tests/test_risk.py` — добавить boundary-тесты B01–B09.
+- Опционально: добавить константы `ENGINE_VERSION` и `RULESET_VERSION` в `src/splitlab/risk.py` отдельным PR.
+
+### Артефакты в репозитории
+
+- `docs/mvp-spec/RISK_INDEPENDENT_BENCHMARK.md` — полная методика, decision table (50 + 9), метрики.
+- `data/demo_cases_boundary.csv` — 9 boundary-сценариев.
+- Обновлён `docs/agent-context/CURRENT_STATE.md` (этот раздел).
