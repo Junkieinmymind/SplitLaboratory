@@ -1,0 +1,10 @@
+id,income,expenses,obligations,history,requested_amount,expected_limit,expected_approved,expected_reason
+B01,5000,1500,160,on_time,1000,1000,true,approved
+B02,5000,1500,160,on_time,1001,1000,false,requested_amount_exceeds_limit
+B03,5000,1500,160,on_time,999,1000,true,approved
+B04,44887,0,0,no_history,10000,10000,true,approved
+B05,44890,0,0,no_history,10050,10100,false,requested_amount_exceeds_limit
+B06,100000,0,0,on_time,30000,30000,true,approved
+B07,99999,0,0,on_time,29950,29900,false,requested_amount_exceeds_limit
+B08,10000,20000,5000,on_time,1000,0,false,limit_below_minimum
+B09,3170,0,0,on_time,1000,900,false,limit_below_minimum
