@@ -32,6 +32,17 @@ def test_health_and_assessment_endpoints(tmp_path):
         }
 
 
+def test_health_fails_when_database_probe_fails(tmp_path, monkeypatch):
+    async def fail_database_probe():
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr("splitlab.api.check_database_connection", fail_database_probe)
+    with TestClient(
+        create_app(tmp_path / "unavailable.sqlite3"), raise_server_exceptions=False
+    ) as client:
+        assert client.get("/api/health").status_code == 500
+
+
 def test_simulation_and_minimal_metrics(tmp_path):
     with TestClient(create_app(tmp_path / "simulation.sqlite3")) as client:
         response = client.post(

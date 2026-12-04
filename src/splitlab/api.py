@@ -16,13 +16,17 @@ from tortoise.contrib.fastapi import RegisterTortoise
 from splitlab.agents import run_assessment
 from splitlab.config import settings
 from splitlab.db import build_tortoise_config
+from splitlab.models import DemoEvent
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
 from splitlab.simulator import simulate_schedule
 from splitlab.store import read_metrics, record_event
 
 PACKAGE_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = PACKAGE_DIR.parent.parent
-DATA_DIR = PROJECT_DIR / "data"
+DATA_DIR = PACKAGE_DIR / "data"
+
+
+async def check_database_connection() -> None:
+    await DemoEvent.exists()
 
 
 def create_app(database_path: Path | None = None) -> FastAPI:
@@ -61,7 +65,8 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         return FileResponse(PACKAGE_DIR / "static" / "index.html")
 
     @application.get("/api/health", response_model=HealthResponse)
-    def health() -> HealthResponse:
+    async def health() -> HealthResponse:
+        await check_database_connection()
         return HealthResponse()
 
     @application.get("/api/products")

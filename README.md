@@ -13,6 +13,7 @@
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
 - FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
 - Docker, GitHub Actions, pytest и 50 синтетических контрольных сценариев.
+- Docker healthcheck проверяет доступность SQLite через `/api/health`; каталог включается в wheel.
 
 ## Управление Python-проектом
 
@@ -102,7 +103,7 @@ SQLite access is implemented with Tortoise ORM. The current `demo_events` table 
 
 | Метод | Путь | Назначение |
 |---|---|---|
-| GET | /api/health | Проверка состояния |
+| GET | /api/health | Проверка приложения и доступности SQLite |
 | GET | /api/products | Синтетический каталог |
 | POST | /api/assess | Детерминированный расчёт и объяснение |
 | POST | /api/simulate | Четыре платежа и задержки |

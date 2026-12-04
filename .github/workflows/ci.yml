@@ -40,5 +40,39 @@ jobs:
       - name: Test
         run: uv run --locked --extra dev pytest
 
-      - name: Build Docker image
-        run: docker build --tag splitlab:test .
+      - name: Build wheel and verify packaged catalog
+        run: |
+          uv build --wheel
+          python -c "from pathlib import Path; from zipfile import ZipFile; wheel = next(Path('dist').glob('*.whl')); archive = ZipFile(wheel); assert 'splitlab/data/products.json' in archive.namelist(), 'catalog missing from wheel'"
+
+      - name: Build and smoke-test Docker image
+        run: |
+          docker build --tag splitlab:test .
+          docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
+            splitlab:test
+          for attempt in $(seq 1 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' splitlab-smoke)
+            if [ "$health" = "healthy" ]; then break; fi
+            sleep 1
+          done
+          if [ "$health" != "healthy" ]; then
+            docker logs splitlab-smoke
+            exit 1
+          fi
+          python scripts/docker_smoke.py
+          docker stop splitlab-smoke
+          docker rm splitlab-smoke
+          docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
+            splitlab:test
+          for attempt in $(seq 1 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' splitlab-smoke)
+            if [ "$health" = "healthy" ]; then break; fi
+            sleep 1
+          done
+          if [ "$health" != "healthy" ]; then
+            docker logs splitlab-smoke
+            exit 1
+          fi
+          python scripts/docker_smoke.py --verify-persistent
