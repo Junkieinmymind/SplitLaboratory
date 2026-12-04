@@ -27,7 +27,7 @@ required-version = ">=0.13.10, <0.14.0"
 where = ["src"]
 
 [tool.setuptools.package-data]
-splitlab = ["static/*"]
+splitlab = ["data/*", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
