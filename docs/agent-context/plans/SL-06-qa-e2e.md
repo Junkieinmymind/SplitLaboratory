@@ -3,7 +3,9 @@
 - Человек-владелец: @kraxmal123097
 - AI-профиль: `.github/agents/qa-devops-engineer.agent.md`
 - GitHub Issue: [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6)
-- Статус плана: проверка текущего legacy API и подготовка CI smoke; v1 сценарии заблокированы отсутствующими модулями.
+- Статус плана: PR #16 открыт из `feature/SL-e2e-qa-docker` в `feature/agent-shared-memory`; v1 сценарии заблокированы отсутствующими модулями, CI ожидает завершения.
+- GitHub PR: https://github.com/Junkieinmymind/SplitLaboratory/pull/16
+- Блокирующие сценарии в Issue: https://github.com/Junkieinmymind/SplitLaboratory/issues/6#issuecomment-7421587123
 
 ## Цель
 
