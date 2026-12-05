@@ -63,4 +63,5 @@ def test_evaluator_reports_all_frozen_cases_without_mismatch(capsys):
     assert "50/50" in output
     assert "9/9" in output
     assert "59/59 rule-conformance" in output
-    assert "TN=33, FP=0, FN=0, TP=17" in output
+    assert "demo_cases.csv confusion matrix: TN=33, FP=0, FN=0, TP=17" in output
+    assert "Combined confusion matrix: TN=37, FP=0, FN=0, TP=22" in output
