@@ -7,7 +7,7 @@ on:
     branches: [main, "feat/**", "feature/**", "fix/**"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -15,9 +15,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -31,8 +28,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Regenerate Python 3.12 lockfile
-        run: uv lock
+      - name: Check Python 3.12 lockfile
+        run: uv lock --check
 
       - name: Install project
         run: uv sync --locked --extra dev
@@ -83,15 +80,3 @@ jobs:
           fi
           python scripts/docker_smoke.py --verify-persistent
 
-      - name: Commit regenerated Python 3.12 lockfile
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          if git diff --quiet -- uv.lock; then
-            echo "uv.lock is already up to date"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add uv.lock
-            git commit -m "build: regenerate uv lock for Python 3.12"
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
-          fi
