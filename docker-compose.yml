@@ -1,0 +1,16 @@
+services:
+  splitlab:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SPLITLAB_DB_PATH: /app/.splitlab/events.sqlite3
+    volumes:
+      - splitlab_data:/app/.splitlab
+    restart: unless-stopped
+
+volumes:
+  splitlab_data:

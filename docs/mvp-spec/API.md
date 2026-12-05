@@ -1,0 +1,173 @@
+# Целевой REST API SplitLab v1
+
+> Статус: утверждённый целевой API-контракт. Текущие endpoints сохраняются до реализации и миграции.
+
+## 1. Общие правила
+
+- Новые доменные endpoints размещаются под /api/v1.
+- Текущий прототип продолжает обслуживать /api/health, /api/products, /api/assess, /api/simulate и /api/metrics. Эти маршруты не удалять и не объявлять deprecated, пока v1 не покрывает их функциональность и frontend/CI не переведены.
+- JSON поля — snake_case. Пути — lower-case, сегменты через дефис.
+- В БД деньги хранятся в целых minor units. Во внешнем API деньги — строки с двумя знаками после точки, например "10100.00". Float для денег запрещён.
+- Даты: YYYY-MM-DD. Datetime: RFC 3339 UTC с Z.
+- Null означает отсутствие/неизвестность, не подменять нулём.
+- Списки используют page (>= 1), page_size (1..100, default 20), total. Фильтрация до пагинации; пустой результат — 200 и items=[].
+- PATCH и изменяющие команды используют version. Несовпадение — 409 VERSION_CONFLICT.
+- Все защищённые маршруты проверяют пользователя и владельца объекта на сервере. Чужой объект — 404; отсутствие необходимой роли — 403.
+- Ошибки имеют единый envelope; наружу не отдавать сырой FastAPI detail.
+
+Пример ошибки:
+
+{
+  "error": {
+    "code": "VERSION_CONFLICT",
+    "message": "Объект изменён другим действием",
+    "details": {"expected_version": 2, "actual_version": 3},
+    "request_id": "req-example"
+  }
+}
+
+Каждый ответ должен содержать X-Request-ID. Этот стандарт внедряется вместе с middleware/exception handlers и тестами.
+
+## 2. Предложенные коды ошибок
+
+| Код | HTTP | Смысл |
+|---|---:|---|
+| VALIDATION_ERROR | 422 | некорректный запрос |
+| UNAUTHORIZED | 401 | нет или истёк токен |
+| FORBIDDEN | 403 | недостаточно прав |
+| NOT_FOUND | 404 | объекта нет или он принадлежит другому пользователю |
+| EMAIL_EXISTS / USERNAME_EXISTS | 409 | логин уже используется |
+| VERSION_CONFLICT | 409 | устаревшая версия объекта |
+| INSUFFICIENT_FUNDS | 409 | недостаточно виртуального баланса |
+| IDEMPOTENCY_CONFLICT | 409 | ключ использован для другой операции |
+| OVERDUE_ACTIVE (reason code) | 201 business result | заявка отклонена по отдельному eligibility-правилу C5; это не transport error |
+| PRODUCT_INACTIVE | 422 | товар снят с продажи |
+| RULE_KEY_UNKNOWN | 404 | ключ риска не разрешён |
+| PROFILE_CONSENT_REQUIRED | 422 | пользователь запросил сохранение профиля без opt-in |
+
+HTTP 201 для underwriting application означает, что заявка создана и по ней записан business result, в том числе rejected. При OVERDUE_ACTIVE заявка может сохраняться как rejected, но order и payment plan не создаются.
+
+## 3. Авторизация — APPROVED C1
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| POST /api/v1/auth/register | guest | создать user, без публичной регистрации admin |
+| POST /api/v1/auth/login | guest | выдать краткоживущий JWT Bearer token |
+| GET /api/v1/auth/me | user/admin | текущая identity и минимальные поля профиля |
+| PATCH /api/v1/users/me | user | изменить псевдоним или opt-in параметры; version обязателен |
+| GET /api/v1/admin/users | admin | список demo-учётных записей |
+| PATCH /api/v1/admin/users/{user_id} | admin | отключение учётной записи; version и audit обязательны |
+
+Рекомендация источника — PyJWT + pwdlib/Argon2; текущие зависимости не содержат их. Добавить только при реализации Auth Issue/этапа, вместе с пересчётом uv.lock и тестами. Password никогда не возвращается. Роль считывается из БД на каждый защищённый запрос.
+
+## 4. Синтетический профиль — APPROVED C2
+
+- При opt-in пользователь может сохранить только синтетические I/E/O значения в demo_profiles.
+- Без opt-in клиент передаёт значения только в текущем расчётном запросе; backend не сохраняет их и не помещает в logs/agent_calls/audit.
+- Реальные финансовые анкеты и личные данные запрещены.
+- DTO не возвращает financial profile без необходимости; GET profile требует того же владельца.
+- Исходные значения I/E/O не передаются в LLM.
+
+## 5. Кошелёк
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| GET /api/v1/wallets/me | user | balance и version |
+| GET /api/v1/wallets/me/transactions | user | свой ledger; фильтр kind, сортировка created_at desc |
+| POST /api/v1/wallets/me/topup | user | учебное пополнение с ограничением суммы и idempotency_key |
+
+Пополнение — виртуальное демо-действие, не платёжная интеграция. Ledger insert и обновление баланса — одна транзакция. Максимальная сумма topup должна задаваться конфигурацией и проверяться backend.
+
+## 6. Каталог
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| GET /api/v1/products | user | каталог с фильтрами category, price_min/max, q |
+| GET /api/v1/products/{product_id} | user | карточка товара |
+| POST /api/v1/admin/products | admin | создать вымышленный товар |
+| PATCH /api/v1/admin/products/{product_id} | admin | изменить поля или архивировать через is_active |
+
+Цена товара в заявке фиксируется snapshot-значением.
+
+## 7. Лимит, заявка и решение
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| GET /api/v1/underwriting/me/limit | user | LimitQuote, расчёт на лету |
+| POST /api/v1/underwriting/applications | user | создать заявку и синхронное решение |
+| GET /api/v1/underwriting/applications | user | свои заявки и решения |
+| GET /api/v1/underwriting/applications/{application_id} | user/admin | заявка; чужой объект скрыт как 404 |
+
+Пример запроса:
+
+{
+  "product_id": "uuid",
+  "profile": {
+    "income": "90000.00",
+    "monthly_expenses": "35000.00",
+    "existing_obligations": "10000.00"
+  },
+  "profile_storage_consent": false
+}
+
+Если согласие на сохранение ранее получено, профиль может быть загружен из demo_profiles; в противном случае поля profile используются только для текущего запроса. Для активного хранения нужен явный opt-in.
+
+Ответ включает application, decision, reasons, explanation и при одобрении order/plan/installments. При отказе заявка может быть сохранена, но заказ и план не создаются. Формула берётся только из Risk Engine.
+
+По утверждённому C5: active overdue возвращает rejected + reason OVERDUE_ACTIVE, без создания заказа и графика. Это не меняет числовую формулу лимита.
+
+## 8. Заказы, план и платежи
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| GET /api/v1/orders | user | свои заказы |
+| GET /api/v1/orders/{order_id} | user/admin | свой заказ и план |
+| GET /api/v1/payment-plans | user | свои графики |
+| GET /api/v1/payment-plans/{plan_id} | user/admin | график и четыре платежа |
+| GET /api/v1/installments | user | свои платежи, фильтр status/due_date |
+| POST /api/v1/installments/{installment_id}/pay | user | ручное учебное погашение |
+| GET /api/v1/payments | user | факты погашений |
+
+Ручная оплата:
+- сумма и статус берутся из БД, не принимаются от клиента;
+- user может погасить только свой платёж;
+- повторный запрос не создаёт вторую оплату;
+- недостаточный баланс — 409 без частичных записей;
+- транзакция изменяет wallet, ledger, payment и installment атомарно.
+
+Автосписание, позднее погашение с пеней и виртуальные часы не считаются действующими endpoints до отдельного решения.
+
+## 9. Напоминания
+
+| Метод/путь | Роль | Назначение |
+|---|---|---|
+| GET /api/v1/reminders | user | собственные уведомления и их статусы |
+| GET /api/v1/reminders/{reminder_id} | user | одно уведомление |
+
+Reminder Agent определяет статус по согласованным данным Backend. API не позволяет клиенту подделывать due_date, сумму или статус. Telegram — дополнительный канал, который включается отдельно; тесты не отправляют реальные сообщения.
+
+## 10. Административный контур
+
+Все маршруты требуют admin. Изменения пишутся в audit_log.
+
+| Метод/путь | Назначение |
+|---|---|
+| GET /api/v1/admin/risk-rules | разрешённые параметры и их версии |
+
+| POST /api/v1/admin/validation-runs | независимый прогон 50 сценариев |
+| GET /api/v1/admin/validation-runs | история прогонов |
+| GET /api/v1/admin/validation-runs/{run_id} | детали тестовых случаев |
+| GET /api/v1/admin/reports/overview | агрегированные метрики |
+| GET /api/v1/admin/audit | события аудита |
+
+Риск-конфигурация доступна администраторам только для чтения. Изменение параметров через API/UI запрещено; изменения выполняются code PR с тестами и обновлением ruleset_version.
+
+Управление виртуальным временем, автосписанием, пеней и экспорт CSV из исходного комплекта не входит в текущий API до отдельного решения.
+
+## 11. Состояние совместимости и OpenAPI
+
+- Текущие пять endpoints сохраняются как действующая версия прототипа.
+- Новые endpoints добавляются постепенно, через отдельные роутеры и response_model.
+- Не выставлять заголовок Sunset и не удалять legacy маршруты, пока v1 не покрывает функциональность, UI переключён, тесты проходят и Product Owner отдельно не одобрил удаление.
+- После принятия контракта сохранить OpenAPI snapshot в docs/api/openapi.json и добавить CI-тест расхождения схемы.
+- Обратная несовместимость в рамках MVP запрещена без отдельного миграционного плана.

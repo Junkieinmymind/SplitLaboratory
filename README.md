@@ -1,28 +1,133 @@
 # SplitLab — BNPL Learning Ecosystem
 
-Educational hackathon prototype for a Buy Now, Pay Later (BNPL) flow. The project demonstrates a mock marketplace, deterministic affordability/risk calculation, clear AI-assisted explanations, and payment schedule simulation.
+**SplitLab** — учебный BNPL-прототип: маркетплейс вымышленных товаров, прозрачный расчёт демонстрационного лимита, объяснение результата и симулятор четырёх недельных платежей.
 
-## Project goals
-- Demonstrate a mock marketplace and BNPL application flow.
-- Calculate a purchase limit using transparent, deterministic rules (not an LLM).
-- Explain decisions in plain language with an AI assistant.
-- Simulate four weekly payments and late-payment scenarios.
-- Use synthetic demo data only; no real lending, payments, or sensitive financial data.
+> Только образовательный проект. Здесь нет реальных займов, кредитного скоринга, списаний или платёжных интеграций. Используйте исключительно синтетические данные.
 
-## Demo risk model (prototype policy, not an official lender policy)
-Let monthly income be `I`, monthly expenses `E`, and existing obligations `O`.
+## Что уже реализовано
 
-- Disposable income: `D = max(I - E - O, 0)`
-- Baseline limit: `L0 = min(0.30 * D, 30000)`
-- History multiplier: `k = 1.00` for on-time history, `0.75` for no history, `0.40` for late history
-- Final limit: round `L0 * k` down to the nearest 100
-- Approval: requested amount must not exceed the limit and the limit must be at least 1,000
+- Веб-интерфейс: каталог, калькулятор лимита, симулятор платежей.
+- Детерминированный underwriting на Python и отдельный explainability-слой.
+- Опциональная интеграция GigaChat и оркестрация через LangGraph.
+- Шаблонный fallback — приложение запускается даже без API-ключа.
+- Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
+- FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
+- Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
 
-## Planned stack
-Python, LangGraph, GigaChat API, SQLite, aiogram, and a pure-Python payment simulator.
+## Управление Python-проектом
 
-## Safety and scope
-This is a student educational demo. Calculations are deterministic and auditable; the LLM is used for explanations and dialogue, not to invent financial decisions. All examples should use synthetic data.
+Для Python-зависимостей используется [uv](https://docs.astral.sh/uv/). Поддерживается только Python 3.12; точные версии зависимостей фиксируются в `uv.lock`. Для воспроизводимого окружения проекта используйте uv 0.13.10.
 
-## Status
-Repository foundation. Features and implementation details will be added iteratively.
+Установи uv по [официальной инструкции](https://docs.astral.sh/uv/getting-started/installation/). Затем из корня репозитория выполни:
+
+```bash
+uv python install 3.12
+uv sync --locked --extra dev
+```
+
+Запуск приложения:
+
+```bash
+uv run --locked uvicorn splitlab.api:app --reload
+```
+
+Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
+
+Активация виртуального окружения вручную не требуется: `uv run` использует проектное окружение `.venv`.
+
+## Полная установка дополнительных модулей
+
+Чтобы установить инструменты разработки, GigaChat/LangGraph и Telegram-бота:
+
+```bash
+uv sync --locked --all-extras
+cp .env.example .env
+```
+
+Укажи GIGACHAT_CREDENTIALS, если у команды есть разрешённый ключ API. Не добавляй ключ в Git. Без него Explainer автоматически использует шаблонное объяснение. Для Telegram задай TELEGRAM_BOT_TOKEN.
+
+GigaChat SDK требует корректно настроенных сертификатов НУЦ Минцифры. Не отключай проверку TLS. Актуальные настройки подключения смотри в [официальной документации GigaChat](https://developers.sber.ru/docs/ru/gigachain/tools/python/gigachat).
+
+## Демонстрационная формула лимита
+
+Обозначения: I — доход в месяц, E — расходы, O — другие обязательства.
+
+1. Свободный доход: D = max(I - E - O, 0).
+2. Базовый лимит: L0 = min(0.30 × D, 30 000).
+3. Коэффициент истории: 1.00 — платежи вовремя; 0.75 — истории нет; 0.40 — были просрочки.
+4. Итоговый лимит L округляется вниз до ближайших 100 ₽.
+5. Покупка проходит только при L ≥ 1 000 ₽ и сумме покупки не выше L.
+
+Пример: доход 90 000 ₽, расходы 35 000 ₽, обязательства 10 000 ₽ дают свободный доход 45 000 ₽. Базовый лимит — 13 500 ₽. При отсутствии истории: 13 500 × 0,75 = 10 125 ₽, после округления — **10 100 ₽**.
+
+Это условная учебная эвристика, а не банковская политика или реальная модель кредитного риска.
+
+## Проверки
+
+```bash
+uv lock --check
+uv run --locked --extra dev pytest
+uv run --locked --extra dev ruff check src tests scripts
+uv run --locked python scripts/generate_demo_data.py
+uv run --locked python scripts/evaluate_demo_data.py
+```
+
+`data/demo_cases.csv` содержит 50 frozen synthetic regression cases с независимыми expected labels; `data/demo_cases_boundary.csv` добавляет девять граничных сценариев. Генератор создаёт только новые входные данные в `data/demo_cases.generated.csv` и не переписывает benchmark labels. Evaluator сравнивает оба frozen набора с фактическим результатом Risk Engine. Метрика означает только соответствие утверждённым учебным правилам, а не predictive accuracy или fairness.
+
+Для проверки запущенного Docker-контейнера CI выполняет black-box smoke: health, каталог, assessment, четыре платежа, метрики и сохранность SQLite volume после перезапуска.
+
+## Makefile
+
+Часто используемые команды доступны через Makefile:
+
+- `make install` — основное окружение с dev-инструментами.
+- `make install-all` — все дополнительные модули.
+- `make run` — запуск приложения.
+- `make test` и `make lint` — проверки.
+- `make lock` и `make check-lock` — обновление и проверка lock-файла.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме; Docker healthcheck проверяет приложение и соединение с SQLite.
+
+## Database
+
+SQLite access is implemented with Tortoise ORM. The current `demo_events` table is mapped in `src/splitlab/models.py`. The app safely creates the table when missing and keeps an existing table intact so earlier event metrics remain available. Database schema changes for accounts, purchases and installments are handled as a separate planned backend change.
+
+## API
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | /api/health | Проверка приложения и доступности SQLite |
+| GET | /api/products | Синтетический каталог |
+| POST | /api/assess | Детерминированный расчёт и объяснение |
+| POST | /api/simulate | Четыре платежа и задержки |
+| GET | /api/metrics | Агрегированные счётчики событий |
+
+## Общая файловая память AI
+
+Общий контекст для участников и AI-помощников хранится в `docs/agent-context/`: текущее состояние, принятые решения, планы по Issues и стартовые prompts. Все AI-профили обязаны читать эти файлы перед работой. Правила обновления и источники истины описаны в [README общей памяти](docs/agent-context/README.md).
+
+## Командные AI-агенты
+
+В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
+
+Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между агентами — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
+
+Каждому AI не предоставляется автоматический доступ к аккаунтам других участников: каждый участник отдельно подключает свой инструмент к репозиторию. Общая точка координации — GitHub Issues и Pull Requests.
+
+## Команда и защита
+
+См. [роли](docs/TEAM_ROLES.md), [архитектуру](docs/ARCHITECTURE.md), [сценарий защиты](docs/DEMO_SCRIPT.md), [безопасность](docs/SECURITY.md) и [дорожную карту](docs/ROADMAP.md).
+
+## Принцип безопасности
+
+Underwriter рассчитывает все суммы и статусы. LLM может только сформулировать объяснение на основе уже рассчитанных значений. Анкеты не сохраняются; SQLite хранит только тип и результат события. Полный список ограничений — в docs/SECURITY.md.
+
+## Целевая спецификация MVP
+
+Утверждённая Product Owner целевая архитектура, схема БД и будущий API v1 находятся в [docs/mvp-spec/](docs/mvp-spec/README.md). Это целевое состояние, а не утверждение, что все функции уже реализованы. Реализации C1/C2/C5 и доменных модулей пока нет.
