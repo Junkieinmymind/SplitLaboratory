@@ -167,4 +167,4 @@ PR #15 не добавляет auth, кошелёк/ledger, заказы, сох
 - Independent Risk benchmark: 50 frozen cases + 9 boundary cases, expected reason codes, генератор только входных данных, evaluator только сравнивает actual с frozen expected, AST guard запрещает circular generation. B05 исправлен: 10 050 ₽ при лимите 10 100 ₽ — approved. Финальный CI подтверждает 59/59 rule-conformance; это не predictive accuracy.
 - Python 3.12: `requires-python = ">=3.12,<3.13"`, Ruff `py312`, uv.lock с `requires-python = "==3.12.*"`; CI использует pinned uv 0.13.10 и `uv lock --check`.
 
-Финальный успешный CI PR #18: [run #130](https://github.com/Junkieinmymind/SplitLaboratory/actions/runs/47492822595) — статус нужно подтвердить после завершения прогона. PR #18 не merged; PR #15 и PR #16/#17 также остаются открытыми. `main` всё ещё содержит только README.
+Финальный успешный CI PR #18: [run #135](https://github.com/Junkieinmymind/SplitLaboratory/actions/runs/47492900204) — uv lock check, Ruff, 28 pytest passed (1 warning), wheel и Docker smoke прошли. PR #18 не merged; PR #15 и PR #16/#17 также остаются открытыми. `main` всё ещё содержит только README.
