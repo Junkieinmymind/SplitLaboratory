@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,7 +11,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts"
 VIDEO_DIR = ARTIFACTS / "browser"
-OUTPUT = ARTIFACTS / "splitlab-docker-launch.mp4"
+WEBM_OUTPUT = ARTIFACTS / "splitlab-docker-launch.webm"
+MP4_OUTPUT = ARTIFACTS / "splitlab-docker-launch.mp4"
 
 
 def main() -> None:
@@ -43,7 +45,7 @@ def main() -> None:
         page.locator('input[name="requested_amount"]').fill("8000")
         page.locator("#assessment-form button[type=submit]").click()
         page.wait_for_function(
-            "() => document.querySelector('#assessment-result')?.innerText.includes('10 100')",
+            "() => document.querySelector('#assessment-result')?.innerText.replace(/\\s/g, '').includes('10100')",
             timeout=30_000,
         )
         page.wait_for_timeout(3500)
@@ -62,38 +64,40 @@ def main() -> None:
         page.wait_for_selector("#simulation-result .schedule-list .schedule-row", timeout=30_000)
         page.wait_for_timeout(4500)
 
-        # End on the product's actual learning-only disclaimer.
         page.locator("footer").scroll_into_view_if_needed()
         page.wait_for_timeout(1800)
 
+        # Closing the context flushes the Playwright video to disk.
         context.close()
         browser.close()
 
-    videos = list(VIDEO_DIR.glob("*.webm"))
+    videos = list(VIDEO_DIR.rglob("*.webm"))
     if not videos:
-        raise RuntimeError("Playwright did not produce a browser recording.")
+        contents = [str(path.relative_to(ROOT)) for path in VIDEO_DIR.rglob("*")]
+        raise RuntimeError(f"No browser recording was produced. Video dir contents: {contents}")
 
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(videos[0]),
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-            "-an",
-            str(OUTPUT),
-        ],
-        check=True,
-        cwd=ROOT,
-    )
-    if not OUTPUT.exists() or OUTPUT.stat().st_size < 50_000:
-        raise RuntimeError("The MP4 recording is missing or unexpectedly small.")
-    print(f"Recorded browser walkthrough: {OUTPUT} ({OUTPUT.stat().st_size} bytes)")
+    shutil.copy2(videos[0], WEBM_OUTPUT)
+    if WEBM_OUTPUT.stat().st_size < 50_000:
+        raise RuntimeError("The WebM recording is unexpectedly small.")
+
+    # MP4 is a convenience copy; the WebM remains the primary recording.
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(WEBM_OUTPUT),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", "-an", str(MP4_OUTPUT),
+            ],
+            check=True,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        print(f"MP4 conversion complete: {MP4_OUTPUT}")
+    except FileNotFoundError:
+        print("ffmpeg is not installed; retaining the original WebM recording.")
+
+    print(f"Recorded browser walkthrough: {WEBM_OUTPUT} ({WEBM_OUTPUT.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
