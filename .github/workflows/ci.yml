@@ -7,7 +7,7 @@ on:
     branches: [main, "feat/**", "feature/**", "fix/**"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -80,10 +80,15 @@ jobs:
           fi
           python scripts/docker_smoke.py --verify-persistent
 
-      - name: Upload regenerated uv.lock (temporary bootstrap)
-        uses: actions/upload-artifact@v4
-        with:
-          name: uv-lock-python312
-          path: uv.lock
-          if-no-files-found: error
-          retention-days: 1
+      - name: Commit regenerated Python 3.12 lockfile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is already up to date"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add uv.lock
+            git commit -m "build: regenerate uv lock for Python 3.12"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
