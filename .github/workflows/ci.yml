@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -79,4 +80,3 @@ jobs:
             exit 1
           fi
           python scripts/docker_smoke.py --verify-persistent
-

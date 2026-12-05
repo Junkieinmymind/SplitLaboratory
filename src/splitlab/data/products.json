@@ -1,7 +1,33 @@
+
 [
- {"id":"headphones","name":"Беспроводные наушники","price":8000,"category":"Электроника"},
- {"id":"keyboard","name":"Механическая клавиатура","price":5500,"category":"Аксессуары"},
- {"id":"monitor","name":"Монитор 24 дюйма","price":18000,"category":"Электроника"},
- {"id":"books","name":"Набор учебников","price":4200,"category":"Обучение"},
- {"id":"backpack","name":"Городской рюкзак","price":6500,"category":"Аксессуары"}
+  {
+    "id": "headphones",
+    "name": "Беспроводные наушники",
+    "price": 8000,
+    "category": "Электроника"
+  },
+  {
+    "id": "keyboard",
+    "name": "Механическая клавиатура",
+    "price": 5500,
+    "category": "Аксессуары"
+  },
+  {
+    "id": "monitor",
+    "name": "Монитор 24 дюйма",
+    "price": 18000,
+    "category": "Электроника"
+  },
+  {
+    "id": "books",
+    "name": "Набор учебников",
+    "price": 4200,
+    "category": "Обучение"
+  },
+  {
+    "id": "backpack",
+    "name": "Городской рюкзак",
+    "price": 6500,
+    "category": "Аксессуары"
+  }
 ]

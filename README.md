@@ -12,7 +12,8 @@
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
 - FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
-- Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
+- Docker, GitHub Actions, pytest, 50 синтетических контрольных сценариев и независимые синтетические benchmark fixtures.
+- Docker healthcheck проверяет доступность SQLite через `/api/health`; каталог включается в wheel.
 
 ## Управление Python-проектом
 
