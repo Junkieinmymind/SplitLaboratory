@@ -1,5 +1,7 @@
 import ast
 import csv
+import subprocess
+import sys
 from pathlib import Path
 
 from splitlab.risk import calculate_limit
@@ -50,10 +52,14 @@ def test_input_generator_never_generates_expected_labels():
 
 
 def test_evaluator_reports_all_frozen_cases_without_mismatch(capsys):
-    from scripts.evaluate_demo_data import main
-
-    main()
-    output = capsys.readouterr().out
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "evaluate_demo_data.py")],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    output = completed.stdout
     assert "50/50" in output
     assert "9/9" in output
     assert "59/59 rule-conformance" in output
