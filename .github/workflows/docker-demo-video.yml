@@ -72,6 +72,7 @@ jobs:
           name: splitlab-docker-launch-video
           path: |
             artifacts/splitlab-docker-launch.mp4
+            artifacts/splitlab-docker-launch.webm
             artifacts/docker-compose-ps.txt
             artifacts/docker-compose.log
           if-no-files-found: warn
