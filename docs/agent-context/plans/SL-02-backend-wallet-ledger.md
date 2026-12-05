@@ -3,24 +3,27 @@
 - Человек-владелец: @Ksenia-chop
 - AI-профиль: `.github/agents/backend-engineer.agent.md`
 - GitHub Issue: [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2)
-- Статус плана: подготовительный; схема требует одобрения Product Owner.
+- Статус плана: целевой контракт утверждён Product Owner; runtime-реализация ещё не выполнена.
 
 ## Контекст
 
-PR #10 вводит Tortoise ORM для текущей таблицы DemoEvent. Ветка `feature/agent-shared-memory` основана на этой ORM-ветке. PR #10 ещё не merged. Новые сущности ещё не созданы.
+PR #10 вводит Tortoise ORM для `DemoEvent`; он остаётся открытым, но его код уже включён в `feature/agent-shared-memory`. Новые доменные сущности ещё не созданы. Целевые поля и инварианты зафиксированы в `docs/mvp-spec/DATABASE.md`, API-контракт — в `docs/mvp-spec/API.md`.
 
-## Предлагаемая модель
+## Целевая модель для Issue #2
 
-- DemoAccount: synthetic demo account, integer RUB balance, created_at.
-- Purchase: account relation, fictional product reference, total_amount, idempotency key.
-- Installment: purchase relation, sequence 1..4, amount, due_date, paid_at, status.
-- LedgerEntry: account relation, signed integer delta, entry type, unique idempotency key, created_at.
+Реализовать согласно `docs/mvp-spec/DATABASE.md`, не изобретая параллельную схему:
+- `wallets`: один кошелёк на пользователя, `balance_minor`, version.
+- `wallet_transactions`: append-only ledger с signed `amount_minor`, related entity и уникальным idempotency key.
+- `orders`: снимок одобренной покупки.
+- `payment_plans`: четыре платежа с интервалом 7 дней.
+- `installments`: последовательность 1..4, сумма в minor units, due_date/status.
+- `payments`: факт ручного учебного погашения, уникальная идемпотентность.
 
-Названия и поля — предложение для обсуждения, а не утверждённый контракт.
+Все денежные поля в новой целевой БД хранятся в целых копейках (minor units), не в целых рублях и не в float. Совместимость с текущим API, который сейчас принимает рубли, должна быть обеспечена явным преобразованием на границе API. Существующая таблица `demo_events` и её данные сохраняются.
 
 ## Обязательные свойства
 
-- Все суммы хранятся целыми числами в рублях; не использовать float.
+- В целевых таблицах деньги хранятся целыми копейками (minor units); не использовать float. Legacy API в рублях не менять до отдельной миграции.
 - Сумма четырёх installment точно равна total_amount.
 - Создание покупки, графика и ledger записей — в одной транзакции.
 - Идемпотентность enforced базой и проверяется тестами.
@@ -29,13 +32,12 @@ PR #10 вводит Tortoise ORM для текущей таблицы DemoEvent.
 - Новые миграции должны быть версионируемыми и безопасными; не удалять существующие данные.
 - Только синтетические данные, никаких реальных финансовых анкет.
 
-## Первый результат от агента
+## Реализация
 
-Комментарий в Issue #2 с:
-1. ER-эскизом и кардинальностями связей.
-2. Полями запросов/ответов будущего API с примерами JSON.
-3. Транзакционными границами и идемпотентностью.
-4. Подходом к миграциям для Tortoise ORM.
-5. Списком файлов и тестов, которые изменятся.
+1. Сверить текущую `DemoEvent` и legacy данные с целевой схемой.
+2. Реализовать только сущности и endpoints из утверждённых `DATABASE.md` и `API.md`, относящиеся к Issue #2.
+3. Обеспечить транзакционность wallet/ledger/payment, owner checks и idempotency.
+4. Добавить позитивные, негативные, boundary и migration-preservation tests.
+5. Для Aerich/migrations сначала проверить совместимость с Tortoise ORM и воспроизвести на копии БД; не удалять `generate_schemas=True` до безопасного migration path.
 
-Кодирование начинается после одобрения схемы Product Owner и согласования API с AI Engineer и Frontend.
+Не запрашивать повторное одобрение уже утверждённой схемы. Если найдена несовместимость или недостающий контракт, зафиксировать её в существующем Issue #2 и не расширять схему самостоятельно.

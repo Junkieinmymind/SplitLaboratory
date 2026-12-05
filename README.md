@@ -12,19 +12,17 @@
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
 - FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
-- Docker, GitHub Actions, pytest и 50 синтетических контрольных сценариев.
+- Docker, GitHub Actions, pytest, 50 синтетических контрольных сценариев и независимые синтетические benchmark fixtures.
 - Docker healthcheck проверяет доступность SQLite через `/api/health`; каталог включается в wheel.
 
 ## Управление Python-проектом
 
-Для Python-зависимостей используется [uv](https://docs.astral.sh/uv/). Версия Python для команды закреплена в `.python-version`, а точные версии зависимостей — в `uv.lock`.
-
-Требуется Python 3.12 и uv 0.13.10 или совместимая версия из диапазона, указанного в `pyproject.toml`.
+Для Python-зависимостей используется [uv](https://docs.astral.sh/uv/). Поддерживается только Python 3.12; точные версии зависимостей фиксируются в `uv.lock`. Для воспроизводимого окружения проекта используйте uv 0.13.10.
 
 Установи uv по [официальной инструкции](https://docs.astral.sh/uv/getting-started/installation/). Затем из корня репозитория выполни:
 
 ```bash
-uv python install
+uv python install 3.12
 uv sync --locked --extra dev
 ```
 
@@ -75,7 +73,9 @@ uv run --locked python scripts/generate_demo_data.py
 uv run --locked python scripts/evaluate_demo_data.py
 ```
 
-CSV-файл data/demo_cases.csv содержит 50 синтетических примеров с ожидаемыми лимитами и решениями.
+`data/demo_cases.csv` содержит 50 frozen synthetic regression cases с независимыми expected labels; `data/demo_cases_boundary.csv` добавляет девять граничных сценариев. Генератор создаёт только новые входные данные в `data/demo_cases.generated.csv` и не переписывает benchmark labels. Evaluator сравнивает оба frozen набора с фактическим результатом Risk Engine. Метрика означает только соответствие утверждённым учебным правилам, а не predictive accuracy или fairness.
+
+Для проверки запущенного Docker-контейнера CI выполняет black-box smoke: health, каталог, assessment, четыре платежа, метрики и сохранность SQLite volume после перезапуска.
 
 ## Makefile
 
@@ -93,7 +93,7 @@ CSV-файл data/demo_cases.csv содержит 50 синтетических 
 docker compose up --build
 ```
 
-Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме.
+Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме; Docker healthcheck проверяет приложение и соединение с SQLite.
 
 ## Database
 
@@ -128,3 +128,7 @@ SQLite access is implemented with Tortoise ORM. The current `demo_events` table 
 ## Принцип безопасности
 
 Underwriter рассчитывает все суммы и статусы. LLM может только сформулировать объяснение на основе уже рассчитанных значений. Анкеты не сохраняются; SQLite хранит только тип и результат события. Полный список ограничений — в docs/SECURITY.md.
+
+## Целевая спецификация MVP
+
+Утверждённая Product Owner целевая архитектура, схема БД и будущий API v1 находятся в [docs/mvp-spec/](docs/mvp-spec/README.md). Это целевое состояние, а не утверждение, что все функции уже реализованы. Реализации C1/C2/C5 и доменных модулей пока нет.

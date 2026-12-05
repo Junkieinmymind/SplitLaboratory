@@ -44,7 +44,7 @@ def calculate_limit(
 ) -> RiskDecision:
     """Calculate a demo spending limit using integer RUB and Decimal arithmetic."""
     values = (income, monthly_expenses, existing_obligations, requested_amount)
-    if any(not isinstance(value, int) or value < 0 for value in values):
+    if any(type(value) is not int or value < 0 for value in values):
         raise ValueError("All monetary values must be non-negative integers")
     if requested_amount == 0:
         raise ValueError("requested_amount must be greater than zero")

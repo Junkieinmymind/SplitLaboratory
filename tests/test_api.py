@@ -1,5 +1,7 @@
+import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from importlib.resources import files
 
 from fastapi.testclient import TestClient
 
@@ -107,7 +109,7 @@ def test_existing_sqlite_event_table_is_preserved_and_remains_writable(tmp_path)
     )
     connection.execute(
         "INSERT INTO demo_events(created_at, event_type, outcome) VALUES (?, ?, ?)",
-        (datetime.now(timezone.utc).isoformat(), "assessment", "approved"),
+        (datetime.now(UTC).isoformat(), "assessment", "approved"),
     )
     connection.commit()
     connection.close()
@@ -147,3 +149,45 @@ def test_event_metrics_persist_after_application_restart(tmp_path):
             "simulations": 0,
             "total_events": 1,
         }
+ 
+def test_boolean_money_values_and_delays_are_rejected(tmp_path):
+    with TestClient(create_app(tmp_path / "strict-values.sqlite3")) as client:
+        assessment = _assessment_payload()
+        assessment["income"] = True
+        assert client.post("/api/assess", json=assessment).status_code == 422
+
+        simulation = {
+            "purchase_amount": 1_000,
+            "first_payment_date": "2026-12-01",
+            "late_days": [0, 0, True, 0],
+        }
+        assert client.post("/api/simulate", json=simulation).status_code == 422
+
+
+def test_product_catalog_is_part_of_the_installed_package():
+    catalog = files("splitlab").joinpath("data", "products.json")
+    assert catalog.is_file()
+    product_ids = {
+        item["id"]
+        for item in json.loads(catalog.read_text(encoding="utf-8"))
+    }
+    assert product_ids == {
+        "headphones",
+        "keyboard",
+        "monitor",
+        "books",
+        "backpack",
+    }
+
+
+def test_health_returns_service_unavailable_when_database_is_down(tmp_path, monkeypatch):
+    class BrokenConnection:
+        async def execute_query(self, query):
+            raise RuntimeError("database unavailable")
+
+    with TestClient(create_app(tmp_path / "unavailable.sqlite3")) as client:
+        monkeypatch.setattr("splitlab.api.connections.get", lambda alias: BrokenConnection())
+        response = client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "database_unavailable"

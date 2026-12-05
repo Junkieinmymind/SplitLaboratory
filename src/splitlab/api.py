@@ -1,32 +1,29 @@
+
 """FastAPI application for the SplitLab interactive prototype."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from tortoise import connections
 from tortoise.contrib.fastapi import RegisterTortoise
 
 from splitlab.agents import run_assessment
 from splitlab.config import settings
 from splitlab.db import build_tortoise_config
-from splitlab.models import DemoEvent
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
 from splitlab.simulator import simulate_schedule
 from splitlab.store import read_metrics, record_event
 
 PACKAGE_DIR = Path(__file__).resolve().parent
-DATA_DIR = PACKAGE_DIR / "data"
-
-
-async def check_database_connection() -> None:
-    await DemoEvent.exists()
 
 
 def create_app(database_path: Path | None = None) -> FastAPI:
@@ -66,38 +63,30 @@ def create_app(database_path: Path | None = None) -> FastAPI:
 
     @application.get("/api/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
-        await check_database_connection()
+        try:
+            await connections.get("default").execute_query("SELECT 1")
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="database_unavailable",
+            ) from exc
         return HealthResponse()
 
     @application.get("/api/products")
     def products() -> list[dict[str, Any]]:
-        products_file = DATA_DIR / "products.json"
-        if products_file.exists():
-            return json.loads(products_file.read_text(encoding="utf-8"))
-        return [
-            {
-                "id": "headphones",
-                "name": "Наушники",
-                "price": 8_000,
-                "category": "Электроника",
-            },
-            {
-                "id": "keyboard",
-                "name": "Клавиатура",
-                "price": 5_500,
-                "category": "Аксессуары",
-            },
-            {
-                "id": "monitor",
-                "name": "Монитор",
-                "price": 18_000,
-                "category": "Электроника",
-            },
-        ]
+        products_file = PACKAGE_DIR / "data" / "products.json"
+        try:
+            products = json.loads(products_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(
+                status_code=500,
+                detail="product_catalog_unavailable",
+            ) from exc
+        return products
 
     @application.post("/api/assess")
     async def assess(payload: AssessmentRequest) -> dict[str, Any]:
-        result = run_assessment(payload.model_dump())
+        result = await asyncio.to_thread(run_assessment, payload.model_dump())
         decision = result["decision"]
         await record_event(
             "assessment",

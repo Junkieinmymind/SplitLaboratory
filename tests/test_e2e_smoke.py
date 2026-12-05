@@ -1,3 +1,4 @@
+
 from fastapi.testclient import TestClient
 
 from splitlab.api import create_app
@@ -40,6 +41,7 @@ def test_legacy_bnpl_smoke_flow_and_event_history(tmp_path):
         )
         assert simulation_response.status_code == 200
         schedule = simulation_response.json()
+
         installments = schedule["installments"]
         assert schedule["installment_count"] == 4
         assert len(installments) == 4

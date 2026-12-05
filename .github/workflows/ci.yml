@@ -1,10 +1,11 @@
+
 name: CI
 
 on:
   push:
-    branches: [main, "feat/**", "feature/**"]
+    branches: [main, "feat/**", "feature/**", "fix/**"]
   pull_request:
-    branches: [main, "feat/**", "feature/**"]
+    branches: [main, "feat/**", "feature/**", "fix/**"]
 
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Check lockfile
+      - name: Check Python 3.12 lockfile
         run: uv lock --check
 
       - name: Install project
@@ -40,17 +41,19 @@ jobs:
       - name: Test
         run: uv run --locked --extra dev pytest
 
-      - name: Build wheel and verify packaged catalog
+      - name: Build wheel and verify packaged catalogue
         run: |
-          uv build --wheel
-          python -c "from pathlib import Path; from zipfile import ZipFile; wheel = next(Path('dist').glob('*.whl')); archive = ZipFile(wheel); assert 'splitlab/data/products.json' in archive.namelist(), 'catalog missing from wheel'"
+          uv build --wheel --out-dir dist
+          python -c "import pathlib, zipfile; wheel = next(pathlib.Path('dist').glob('*.whl')); archive = zipfile.ZipFile(wheel); assert 'splitlab/data/products.json' in archive.namelist(), 'product catalogue missing from wheel'; print('Product catalogue included in wheel')"
 
       - name: Build and smoke-test Docker image
         run: |
           docker build --tag splitlab:test .
+          docker volume create splitlab-smoke-data
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
+          health=""
           for attempt in $(seq 1 30); do
             health=$(docker inspect --format '{{.State.Health.Status}}' splitlab-smoke)
             if [ "$health" = "healthy" ]; then break; fi
@@ -66,6 +69,7 @@ jobs:
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
+          health=""
           for attempt in $(seq 1 30); do
             health=$(docker inspect --format '{{.State.Health.Status}}' splitlab-smoke)
             if [ "$health" = "healthy" ]; then break; fi

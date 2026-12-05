@@ -1,3 +1,4 @@
+
 """Black-box smoke checks for the running SplitLab container."""
 
 from __future__ import annotations
@@ -5,13 +6,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from typing import Any
 from urllib.request import Request, urlopen
 
 BASE_URL = os.environ.get("SPLITLAB_BASE_URL", "http://127.0.0.1:8000")
 PRODUCT_IDS = {"headphones", "keyboard", "monitor", "books", "backpack"}
 
 
-def request_json(path: str, payload: dict[str, object] | None = None) -> dict | list:
+def request_json(path: str, payload: dict[str, Any] | None = None) -> Any:
     data = json.dumps(payload).encode() if payload is not None else None
     request = Request(
         f"{BASE_URL}{path}",
@@ -22,7 +24,7 @@ def request_json(path: str, payload: dict[str, object] | None = None) -> dict | 
         return json.load(response)
 
 
-def verify_health_and_catalog() -> dict[str, object]:
+def verify_health_and_catalog() -> dict[str, Any]:
     health = request_json("/api/health")
     assert health["status"] == "ok"
 
@@ -33,7 +35,11 @@ def verify_health_and_catalog() -> dict[str, object]:
 
 def verify_persistent_metrics() -> None:
     metrics = request_json("/api/metrics")
-    assert metrics == {"assessments": 1, "simulations": 1, "total_events": 2}
+    assert metrics == {
+        "assessments": 1,
+        "simulations": 1,
+        "total_events": 2,
+    }
 
 
 def run_smoke_flow() -> None:
