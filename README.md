@@ -11,29 +11,38 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite-счётчики событий, дополнительный Telegram-бот.
-- Docker, GitHub Actions, pytest и 50 синтетических контрольных сценариев.
+- FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
+- Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
 
-## Быстрый запуск
+## Управление Python-проектом
 
-Требуется Python 3.10+.
+Для Python-зависимостей используется [uv](https://docs.astral.sh/uv/). Поддерживается только Python 3.12; точные версии зависимостей фиксируются в `uv.lock`. Для воспроизводимого окружения проекта используйте uv 0.13.10.
 
-~~~
-python -m venv .venv
-source .venv/bin/activate
-# Windows PowerShell: .venv/Scripts/Activate.ps1
-pip install -e ".[dev]"
-uvicorn splitlab.api:app --reload
-~~~
+Установи uv по [официальной инструкции](https://docs.astral.sh/uv/getting-started/installation/). Затем из корня репозитория выполни:
+
+```bash
+uv python install 3.12
+uv sync --locked --extra dev
+```
+
+Запуск приложения:
+
+```bash
+uv run --locked uvicorn splitlab.api:app --reload
+```
 
 Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
 
+Активация виртуального окружения вручную не требуется: `uv run` использует проектное окружение `.venv`.
+
 ## Полная установка дополнительных модулей
 
-~~~
-pip install -e ".[dev,ai,telegram]"
+Чтобы установить инструменты разработки, GigaChat/LangGraph и Telegram-бота:
+
+```bash
+uv sync --locked --all-extras
 cp .env.example .env
-~~~
+```
 
 Укажи GIGACHAT_CREDENTIALS, если у команды есть разрешённый ключ API. Не добавляй ключ в Git. Без него Explainer автоматически использует шаблонное объяснение. Для Telegram задай TELEGRAM_BOT_TOKEN.
 
@@ -55,38 +64,59 @@ GigaChat SDK требует корректно настроенных серти
 
 ## Проверки
 
-~~~
-pytest
-ruff check src tests scripts
-python scripts/generate_demo_data.py
-python scripts/evaluate_demo_data.py
-~~~
+```bash
+uv lock --check
+uv run --locked --extra dev pytest
+uv run --locked --extra dev ruff check src tests scripts
+uv run --locked python scripts/generate_demo_data.py
+uv run --locked python scripts/evaluate_demo_data.py
+```
 
-CSV-файл data/demo_cases.csv содержит 50 синтетических примеров с ожидаемыми лимитами и решениями.
+`data/demo_cases.csv` содержит 50 frozen synthetic regression cases с независимыми expected labels; `data/demo_cases_boundary.csv` добавляет девять граничных сценариев. Генератор создаёт только новые входные данные в `data/demo_cases.generated.csv` и не переписывает benchmark labels. Evaluator сравнивает оба frozen набора с фактическим результатом Risk Engine. Метрика означает только соответствие утверждённым учебным правилам, а не predictive accuracy или fairness.
+
+Для проверки запущенного Docker-контейнера CI выполняет black-box smoke: health, каталог, assessment, четыре платежа, метрики и сохранность SQLite volume после перезапуска.
+
+## Makefile
+
+Часто используемые команды доступны через Makefile:
+
+- `make install` — основное окружение с dev-инструментами.
+- `make install-all` — все дополнительные модули.
+- `make run` — запуск приложения.
+- `make test` и `make lint` — проверки.
+- `make lock` и `make check-lock` — обновление и проверка lock-файла.
 
 ## Docker
 
-~~~
+```bash
 docker compose up --build
-~~~
+```
 
-Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume.
+Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме; Docker healthcheck проверяет приложение и соединение с SQLite.
+
+## Database
+
+SQLite access is implemented with Tortoise ORM. The current `demo_events` table is mapped in `src/splitlab/models.py`. The app safely creates the table when missing and keeps an existing table intact so earlier event metrics remain available. Database schema changes for accounts, purchases and installments are handled as a separate planned backend change.
 
 ## API
 
 | Метод | Путь | Назначение |
 |---|---|---|
-| GET | /api/health | Проверка состояния |
+| GET | /api/health | Проверка приложения и доступности SQLite |
 | GET | /api/products | Синтетический каталог |
 | POST | /api/assess | Детерминированный расчёт и объяснение |
 | POST | /api/simulate | Четыре платежа и задержки |
 | GET | /api/metrics | Агрегированные счётчики событий |
 
+## Общая файловая память AI
+
+Общий контекст для участников и AI-помощников хранится в `docs/agent-context/`: текущее состояние, принятые решения, планы по Issues и стартовые prompts. Все AI-профили обязаны читать эти файлы перед работой. Правила обновления и источники истины описаны в [README общей памяти](docs/agent-context/README.md).
+
 ## Командные AI-агенты
 
 В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
 
-Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между участниками — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
+Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между агентами — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
 
 Каждому AI не предоставляется автоматический доступ к аккаунтам других участников: каждый участник отдельно подключает свой инструмент к репозиторию. Общая точка координации — GitHub Issues и Pull Requests.
 
@@ -97,3 +127,7 @@ docker compose up --build
 ## Принцип безопасности
 
 Underwriter рассчитывает все суммы и статусы. LLM может только сформулировать объяснение на основе уже рассчитанных значений. Анкеты не сохраняются; SQLite хранит только тип и результат события. Полный список ограничений — в docs/SECURITY.md.
+
+## Целевая спецификация MVP
+
+Утверждённая Product Owner целевая архитектура, схема БД и будущий API v1 находятся в [docs/mvp-spec/](docs/mvp-spec/README.md). Это целевое состояние, а не утверждение, что все функции уже реализованы. Реализации C1/C2/C5 и доменных модулей пока нет.

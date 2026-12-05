@@ -2,12 +2,21 @@
 
 | Участник | Роль | Ответственность | AI-профиль |
 |---|---|---|---|
-| 1 | Product Owner / Team Lead | Ценность продукта, приоритеты, backlog, решения по спорным изменениям, защита | Человеческий координатор |
-| 2 | Backend Developer | FastAPI, контракты, SQLite, интеграция модулей | [Backend Engineer](../.github/agents/backend-engineer.agent.md) |
-| 3 | Risk & Data Analyst | Формула лимита, синтетические данные, метрики, объяснимость | [Risk & Data Analyst](../.github/agents/risk-data-analyst.agent.md) |
-| 4 | AI Engineer | GigaChat, LangGraph, промпты, ограничения LLM | [AI Integration Engineer](../.github/agents/ai-integration-engineer.agent.md) |
-| 5 | Frontend / Telegram UX | Веб-интерфейс, Telegram-бот, пользовательские сценарии | [Frontend & Telegram UX](../.github/agents/frontend-telegram-ux.agent.md) |
-| 6 | QA / DevOps | Тесты, Docker, CI, регрессия, надёжность демо | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) |
+| Product Owner / Team Lead | Человек-координатор | Ценность продукта, приоритеты, backlog, решения по спорным изменениям, защита | Принимает решения и merge |
+| @Ksenia-chop | Backend Developer | FastAPI, контракты, Tortoise ORM, SQLite, интеграция | [Backend Engineer](../.github/agents/backend-engineer.agent.md) |
+| @susejjj | Risk & Data Analyst | Формула лимита, синтетические данные, метрики, объяснимость | [Risk & Data Analyst](../.github/agents/risk-data-analyst.agent.md) |
+| @KotesNaiomnik | AI Engineer | GigaChat, LangGraph, промпты, Reminder Agent, ограничения LLM | [AI Integration Engineer](../.github/agents/ai-integration-engineer.agent.md) |
+| @LirikaLis | Frontend / Telegram UX | Веб-интерфейс, Telegram-бот, пользовательские сценарии | [Frontend & Telegram UX](../.github/agents/frontend-telegram-ux.agent.md) |
+| @kraxmal123097 | QA / DevOps | Тесты, Docker, CI, регрессия, надёжность демо | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) |
+
+## GitHub-доступ
+
+На 04.12.2026 проверено:
+- @susejjj — Write.
+- @ksenia-chop — Write.
+- @kraxmal123097 — Write.
+- @LirikaLis — Write.
+- Все пять участников, включая @KotesNaiomnik, имеют Write.
 
 ## Как работаем вместе
 
@@ -17,6 +26,7 @@
 - Контракты API заранее согласуются с Backend, Frontend и AI Engineer.
 - Изменения риск-формулы согласовываются с Product Owner и Risk & Data Analyst.
 - LLM не может изменять числовые поля решения или принимать решение вместо Python Risk Engine.
+- Общая файловая память — в `docs/agent-context/`; её источники истины и правила обновления описаны в [README](agent-context/README.md).
 - Не коммитить .env, токены, пароли и персональные данные.
 
-Полный порядок координации и запуск профилей описаны в [TEAM_AGENT_PROTOCOL.md](TEAM_AGENT_PROTOCOL.md).
+Полный порядок координации и запуска профилей описан в [TEAM_AGENT_PROTOCOL.md](TEAM_AGENT_PROTOCOL.md) и [agent kickoff](agent-context/KICKOFF.md).

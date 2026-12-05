@@ -35,3 +35,7 @@ def test_requested_amount_above_limit_is_declined():
 def test_negative_values_are_rejected(value):
     with pytest.raises(ValueError):
         calculate_limit(90_000, value, 0, "on_time", 1_000)
+ 
+def test_boolean_money_values_are_rejected():
+    with pytest.raises(ValueError):
+        calculate_limit(True, 35_000, 10_000, "on_time", 1_000)
