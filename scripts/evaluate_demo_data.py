@@ -82,9 +82,16 @@ def main() -> None:
     for name, result in evaluated_files:
         ratio = result.exact_matches / result.total if result.total else 0
         print(f"{name}: {result.exact_matches}/{result.total} exact matches ({ratio:.1%})")
+        print(
+            f"{name} confusion matrix: TN={result.tn}, FP={result.fp}, "
+            f"FN={result.fn}, TP={result.tp}"
+        )
     ratio = total.exact_matches / total.total if total.total else 0
     print(f"TOTAL: {total.exact_matches}/{total.total} rule-conformance ({ratio:.1%})")
-    print(f"Confusion matrix: TN={total.tn}, FP={total.fp}, FN={total.fn}, TP={total.tp}")
+    print(
+        f"Combined confusion matrix: TN={total.tn}, FP={total.fp}, "
+        f"FN={total.fn}, TP={total.tp}"
+    )
     print(f"Reason-code matches: {total.reason_matches}/{total.total}")
     if total.mismatches:
         print("MISMATCHES:")
