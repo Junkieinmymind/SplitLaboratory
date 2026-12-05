@@ -42,7 +42,7 @@ def test_health_fails_when_database_probe_fails(tmp_path, monkeypatch):
     with TestClient(
         create_app(tmp_path / "unavailable.sqlite3"), raise_server_exceptions=False
     ) as client:
-        assert client.get("/api/health").status_code == 500
+        assert client.get("/api/health").status_code == 503
 
 
 def test_simulation_and_minimal_metrics(tmp_path):
