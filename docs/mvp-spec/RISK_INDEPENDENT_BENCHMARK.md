@@ -3,7 +3,7 @@
 **Issue:** #3  
 **Owner:** Risk & Data Analyst  
 **Implementation branch:** `fix/priority-three-hardening`  
-**Status:** Frozen reference labels and automated evaluator are implemented in this branch; PR review and CI are pending.
+**Status:** Frozen reference labels, executable evaluator and anti-circular tests are implemented in PR #18; CI passed on 5 Dec 2026. PR #18 remains open and unmerged.
 
 ## Purpose and limitation
 
@@ -40,7 +40,7 @@ Boundary scenario B05 was corrected during implementation: its expected limit is
 
 ## Expected verified totals
 
-The 50-case fixture has 50 exact matches. The 9 boundary fixture has 9 exact matches after correcting B05. Combined expectation: 59/59 rule-conformance, with confusion matrix TN=33, FP=0, FN=0, TP=17 for the original 50-case set. The CI run is the final verification gate; documentation values are not a substitute for its output.
+The 50-case fixture has 50 exact matches. The 9 boundary fixture has 9 exact matches after correcting B05. Combined expectation: 59/59 rule-conformance, with confusion matrix TN=33, FP=0, FN=0, TP=17 for the original 50-case set. CI run #123 passed on the PR #18 implementation before the final Python lock check was added; the final lock-check run #130 is running separately. The documentation values are not a substitute for the actual test output.
 
 ## Scope boundary
 
