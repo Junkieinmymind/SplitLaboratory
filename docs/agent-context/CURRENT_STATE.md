@@ -26,7 +26,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Шаблонное объяснение работает без GigaChat credentials; GigaChat и LangGraph — optional.
 - Симулятор делит покупку на четыре недельных платежа и показывает искусственные задержки.
 - Дополнительный Telegram-бот на aiogram.
-- Тесты, Ruff, GitHub Actions, Docker; независимые benchmark fixtures из 50 основных и 9 граничных сценариев, Docker healthcheck/smoke и Python 3.12 lock policy уже объединены в `feature/agent-shared-memory` через PR #15.
+- Тесты, Ruff, GitHub Actions, Docker; независимый benchmark из 50 основных и 9 граничных сценариев, Docker healthcheck/smoke и Python 3.12 lock policy объединены в `feature/agent-shared-memory` через PR #15/#18.
 
 ## 3. Состояние хранения данных
 
@@ -71,8 +71,8 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#10](https://github.com/Junkieinmymind/SplitLaboratory/pull/10) | `feature/tortoise-orm-foundation` → `feature/uv-package-management` | Open, не merged | Tortoise ORM для `demo_events` |
 | [#12](https://github.com/Junkieinmymind/SplitLaboratory/pull/12) | `feature/agent-shared-memory` → `feature/tortoise-orm-foundation` | Open, не merged | Общая файловая память и onboarding пяти AI-профилей |
 | [#15](https://github.com/Junkieinmymind/SplitLaboratory/pull/15) | `fix/project-audit-hardening` → `feature/agent-shared-memory` | **Merged 05.12.2026** | Аудит и приоритетная консолидация, merge `3f7fbf7ceee301e7bba0dc4bf15f1e6dab84df76` |
-| [#16](https://github.com/Junkieinmymind/SplitLaboratory/pull/16) | `feature/SL-e2e-qa-docker` → `feature/agent-shared-memory` | Open, не merged; CI passed | QA smoke, Docker healthcheck, persistence |
-| [#17](https://github.com/Junkieinmymind/SplitLaboratory/pull/17) | `feature/SL-risk-independent-benchmark` → `feature/agent-shared-memory` | Open, не merged; CI passed | Benchmark methodology and 9 boundary cases |
+| [#16](https://github.com/Junkieinmymind/SplitLaboratory/pull/16) | `feature/SL-e2e-qa-docker` → `feature/agent-shared-memory` | Open, исходная работа участника; совпадающие smoke/Docker изменения вошли через PR #15/#18 | QA smoke, Docker healthcheck, persistence |
+| [#17](https://github.com/Junkieinmymind/SplitLaboratory/pull/17) | `feature/SL-risk-independent-benchmark` → `feature/agent-shared-memory` | Open, исходная работа участника; executable benchmark вошёл через PR #15/#18 | Benchmark methodology and 9 boundary cases |
 | [#18](https://github.com/Junkieinmymind/SplitLaboratory/pull/18) | `fix/priority-three-hardening` → `fix/project-audit-hardening` | **Merged 05.12.2026 в PR #15** | QA smoke, independent benchmark и Python 3.12 lock; merge `6c4950e5bca750260224724053dabcbf9405ac16`
 
 Интеграционная ветка — `feature/agent-shared-memory`, она основана на `feature/tortoise-orm-foundation`. PR #18 был объединён в audit-ветку PR #15, а PR #15 затем объединён в `feature/agent-shared-memory` 05.12.2026. Исходные PR участников #16/#17 оставлены открытыми, чтобы сохранить историю и авторство; их дублирующие QA/Risk-изменения уже покрыты консолидированным кодом в интеграционной ветке.
@@ -142,7 +142,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Код проекта и зависимости не менялись в рамках документационной спецификации; реализация C1/C2/C5 остаётся отдельной backend-работой.
 - Административный Issue #13 закрыт 04.12.2026; отдельные голосования не нужны. Технические задачи остаются в Issues #2–#6, а Issues #7/#9/#11 отслеживают изменения в открытых PR #8/#10/#12.
 
-## 11. Аудит и исправления 04.12.2026
+## 11. Аудит и исправления 03–05.12.2026
 
 Ветка `fix/project-audit-hardening` была объединена в `feature/agent-shared-memory` через PR #15 05.12.2026 (merge `3f7fbf7ceee301e7bba0dc4bf15f1e6dab84df76`). В неё перед этим был объединён PR #18 (merge `6c4950e5bca750260224724053dabcbf9405ac16`). В интеграционную ветку вошли:
 
@@ -154,7 +154,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Telegram /demo использует Risk Engine; 50 CSV-сценариев обозначены как самосогласованные регрессионные фикстуры, а не независимый benchmark.
 - Обновлены устаревшие статусы PR/Issues и противоречивые формулировки в README и целевой спецификации.
 
-PR #15 не добавляет auth, кошелёк/ledger, заказы, сохранённый график платежей или Reminder Agent: эти модули остаются незавершёнными задачами Issues #2–#6. Несоответствие Python runtime закрывается в PR #18: lock создан в CI через uv 0.13.10 и проверяется `uv lock --check`.
+Объединённые PR #15/#18 не добавляют auth, кошелёк/ledger, заказы, сохранённый график платежей или Reminder Agent: эти модули остаются незавершёнными задачами Issues #2–#6. Несоответствие Python runtime закрывается в PR #18: lock создан в CI через uv 0.13.10 и проверяется `uv lock --check`.
 
 Основная ветка `main` пока остаётся README-only. Merge PR #15 интегрировал исправленный runtime в `feature/agent-shared-memory`, но не в `main`; для публикации приложения в `main` нужна отдельная последовательная интеграция PR #1 → #8 → #10 → #12.
 
