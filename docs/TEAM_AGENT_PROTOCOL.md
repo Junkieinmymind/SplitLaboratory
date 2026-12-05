@@ -4,15 +4,55 @@
 
 В репозитории есть пять специализированных GitHub Copilot agents. Каждый агент отвечает за отдельную часть проекта, а участники могут использовать тот же профиль как инструкции для своего AI-помощника. Это не пять отдельных ботов с общей памятью: агенты координируются через общие GitHub Issues, ветки, коммиты и Pull Requests.
 
+## Общая файловая память и старт агента
+
+Общая память находится в `docs/agent-context/`. Перед задачей каждый агент читает `AGENTS.md`, `docs/agent-context/README.md`, `CURRENT_STATE.md`, `DECISIONS.md`, план своей роли и назначенный Issue. Подробные prompts и стартовые ссылки находятся в [KICKOFF.md](agent-context/KICKOFF.md).
+
+Правила:
+- GitHub Issue остаётся источником статуса, владельца и критериев приёмки.
+- `CURRENT_STATE.md` — проверяемый снимок проекта, а не замена коду и PR.
+- `DECISIONS.md` содержит только решения, утверждённые Product Owner.
+- Агент обновляет свой план и handoff; общие файлы меняются отдельным PR.
+- Не записывать в память транскрипты, секреты, персональные и реальные финансовые данные.
+
+### Запуск в VS Code / поддерживаемой IDE
+
+1. Открой рабочую копию репозитория на актуальной ветке команды.
+2. Установи окружение командой `uv sync --locked --extra dev`.
+3. Открой Copilot Chat и выбери workspace agent из `.github/agents/`.
+4. Передай ему Issue и стартовый prompt из [KICKOFF.md](agent-context/KICKOFF.md).
+5. Попроси сначала план и контракт; после согласования агент может переходить к реализации.
+
+GitHub Copilot поддерживает workspace-профили в `.github/agents/` в IDE; доступность пунктов интерфейса зависит от версии IDE и включённых функций. См. [официальную инструкцию GitHub](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/use-copilot-agents/use-custom-agents).
+
+### Запуск Copilot cloud agent на GitHub.com
+
+Если у владельца репозитория включён подходящий платный Copilot plan:
+1. Открой назначенный Issue.
+2. В поле Assignees выбери Copilot.
+3. В agent dropdown выбери профиль своей роли, если он доступен.
+4. Укажи базовую ветку и дополнительный prompt с ограничениями.
+
+GitHub описывает этот запуск через назначение Issue на Copilot; облачный агент сам создаёт PR и запрашивает review. Это действие должен выполнить человек в интерфейсе GitHub — текущая интеграция не запускает чужие Copilot-сессии автоматически. См. [официальную инструкцию](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/kick-off-a-task).
+
+### Claude, ChatGPT, GigaChat и другие инструменты
+
+1. Открой файл профиля своей роли в `.github/agents/`.
+2. Передай AI содержимое профиля, `AGENTS.md`, общую память и назначенный Issue.
+3. Подключи репозиторий к своему инструменту самостоятельно либо работай через локальный Git.
+4. Попроси агента начать с плана, затем работать в отдельной ветке и подготовить PR.
+
+Корневой `CLAUDE.md` импортирует `AGENTS.md`, чтобы общие инструкции не дублировались. Claude Code поддерживает `@path`-импорты в CLAUDE.md; см. [документацию Anthropic](https://code.claude.com/docs/en/memory).
+
 ## Роли
 
 | Агент | Участник | Основная зона | Профиль |
 |---|---|---|---|
-| Backend Engineer | Backend Developer | API, схемы, SQLite, интеграция | [backend-engineer](../.github/agents/backend-engineer.agent.md) |
-| Risk & Data Analyst | Risk & Data Analyst | Формула, синтетические данные, метрики | [risk-data-analyst](../.github/agents/risk-data-analyst.agent.md) |
-| AI Integration Engineer | AI Engineer | GigaChat, LangGraph, промпты, fallback | [ai-integration-engineer](../.github/agents/ai-integration-engineer.agent.md) |
-| Frontend & Telegram UX | Frontend / Telegram Developer | Веб-интерфейс, Telegram UX | [frontend-telegram-ux](../.github/agents/frontend-telegram-ux.agent.md) |
-| QA & DevOps Engineer | QA / DevOps | Тесты, CI, Docker, регрессия | [qa-devops-engineer](../.github/agents/qa-devops-engineer.agent.md) |
+| Backend Engineer | @Ksenia-chop | API, схемы, SQLite, интеграция | [backend-engineer](../.github/agents/backend-engineer.agent.md) |
+| Risk & Data Analyst | @susejjj | Формула, синтетические данные, метрики | [risk-data-analyst](../.github/agents/risk-data-analyst.agent.md) |
+| AI Integration Engineer | @KotesNaiomnik | GigaChat, LangGraph, промпты, fallback | [ai-integration-engineer](../.github/agents/ai-integration-engineer.agent.md) |
+| Frontend & Telegram UX | @LirikaLis | Веб-интерфейс, Telegram UX | [frontend-telegram-ux](../.github/agents/frontend-telegram-ux.agent.md) |
+| QA & DevOps Engineer | @kraxmal123097 | Тесты, CI, Docker, регрессия | [qa-devops-engineer](../.github/agents/qa-devops-engineer.agent.md) |
 
 Product Owner / Team Lead — человек-координатор команды. Он определяет приоритет, утверждает изменения риск-модели, разрешает споры контрактов и принимает финальное решение о merge.
 
@@ -42,7 +82,7 @@ Product Owner / Team Lead — человек-координатор команд
 
 1. **Issue — единый источник задачи.** Product Owner или ответственный участник создаёт Issue из шаблона [AI agent task](../.github/ISSUE_TEMPLATE/ai-agent-task.yml), выбирает роль, владельца, критерии приёмки и зависимости.
 2. **Один владелец — одна задача.** В Issue явно указывается человек, который отвечает за результат, даже если код пишет AI.
-3. **Изолированная ветка.** Каждый участник работает в собственной ветке вида feature/SL-12-short-name. Пока стартовый PR #1 не объединён, базой служит его интеграционная ветка feat/splitlab-demo-platform; после merge базой становится main.
+3. **Изолированная ветка.** Для текущего спринта каждый участник работает в своей ветке, созданной от `feature/agent-shared-memory`, а Pull Request направляет обратно в `feature/agent-shared-memory`. Старые задачи с базой `feat/splitlab-demo-platform` нужно согласовать с Product Owner перед использованием.
 4. **Узкая область изменений.** Агент сначала сообщает план и список файлов. Если задача требует файлов другой роли, он оставляет запрос в Issue и дожидается согласования.
 5. **Handoff через GitHub.** Передача другому агенту оформляется комментарием в Issue по шаблону docs/AGENT_HANDOFF_TEMPLATE.md, а не неформальным сообщением между AI-сессиями.
 6. **Pull Request и review.** PR ссылается на Issue, описывает поведение, тесты, ограничения и следующего участника. QA проверяет, профильный владелец ревьюит свою область, Product Owner принимает решение о merge.
