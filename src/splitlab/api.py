@@ -25,6 +25,9 @@ from splitlab.store import read_metrics, record_event
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 
+async def check_database_connection() -> None:
+    """Check that the configured database connection is available."""
+    await connections.get("default").execute_query("SELECT 1")
 
 def create_app(database_path: Path | None = None) -> FastAPI:
     """Create the application with an isolated, configurable SQLite database."""
@@ -62,15 +65,16 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         return FileResponse(PACKAGE_DIR / "static" / "index.html")
 
     @application.get("/api/health", response_model=HealthResponse)
-    async def health() -> HealthResponse:
+    async def health():
         try:
-            await connections.get("default").execute_query("SELECT 1")
+            await check_database_connection()
         except Exception as exc:
             raise HTTPException(
                 status_code=503,
                 detail="database_unavailable",
             ) from exc
-        return HealthResponse()
+    
+        return HealthResponse(status="ok")
 
     @application.get("/api/products")
     def products() -> list[dict[str, Any]]:
