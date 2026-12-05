@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.resources import files
 
 from fastapi.testclient import TestClient
@@ -98,7 +98,7 @@ def test_existing_sqlite_event_table_is_preserved_and_remains_writable(tmp_path)
     )
     connection.execute(
         "INSERT INTO demo_events(created_at, event_type, outcome) VALUES (?, ?, ?)",
-        (datetime.now(timezone.utc).isoformat(), "assessment", "approved"),
+        (datetime.now(UTC).isoformat(), "assessment", "approved"),
     )
     connection.commit()
     connection.close()
