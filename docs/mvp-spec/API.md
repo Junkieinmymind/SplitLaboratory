@@ -58,7 +58,11 @@ HTTP 201 для underwriting application означает, что заявка �
 | GET /api/v1/admin/users | admin | список demo-учётных записей |
 | PATCH /api/v1/admin/users/{user_id} | admin | отключение учётной записи; version и audit обязательны |
 
-Рекомендация источника — PyJWT + pwdlib/Argon2; текущие зависимости не содержат их. Добавить только при реализации Auth Issue/этапа, вместе с пересчётом uv.lock и тестами. Password никогда не возвращается. Роль считывается из БД на каждый защищённый запрос.
+Реализация C1 (PR #25, в проверке): PyJWT + pwdlib/Argon2; пароль хранится только как Argon2 hash и никогда не возвращается. JWT использует фиксированный HS256, issuer splitlab, обязательные claims sub/iss/iat/exp/jti и настраиваемый TTL (по умолчанию 60 минут). Секрет AUTH_JWT_SECRET берётся только из environment/secret store, минимум 32 символа; default key отсутствует. Без секрета локальные auth endpoints отвечают 503, а SPLITLAB_ENV=production|prod|public запрещает запуск приложения.
+
+Регистрация принимает username, password (12–128 символов) и необязательный display_name; username нормализуется в lowercase, role всегда user, вместе с учётной записью создаётся пустой виртуальный wallet. Администратор создаётся только оператором через uv run --locked python scripts/seed_demo_admin.py; публичного admin registration нет. Роль и active flag перечитываются из БД на каждом защищённом запросе. PATCH profile требует optimistic version. Admin disable требует version, не позволяет отключить самого себя и пишет audit_log в той же транзакции.
+
+Ограничение: C1 profile endpoint пока обновляет только display_name. Согласие на сохранение синтетического финансового профиля относится к отдельному C2 workflow и не считается реализованным этой задачей.
 
 ## 4. Синтетический профиль — APPROVED C2
 
