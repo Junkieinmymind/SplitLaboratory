@@ -25,9 +25,9 @@ Reminder Agent читает только доверенные backend-факты
 | `now` | текущее время (инъекция часов) | вызов |
 | `upcoming_window_days` | размер окна приближения срока | вызов (явный параметр) |
 
-Статусы `pending`, `paid`, `overdue`, `paid_late` берутся из целевой схемы
-`installments`. Статус `cancelled` не входит в утверждённый enum схемы; до
-согласования с Backend он принимается как явный входной статус (см. §7).
+Статусы `pending`, `paid`, `overdue`, `paid_late` берутся из схемы `installments`.
+В самой таблице `installments` отдельного `cancelled` нет: persistence проверяет
+`orders.status == "cancelled"` и не создаёт новое напоминание для отменённого заказа.
 
 ## 2. Детерминированные правила
 
