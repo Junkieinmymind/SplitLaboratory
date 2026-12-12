@@ -16,6 +16,7 @@ from tortoise import connections
 from tortoise.contrib.fastapi import RegisterTortoise
 
 from splitlab.agents import run_assessment
+from splitlab.auth import create_auth_router
 from splitlab.config import settings
 from splitlab.db import build_tortoise_config
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
@@ -25,9 +26,29 @@ from splitlab.store import read_metrics, record_event
 PACKAGE_DIR = Path(__file__).resolve().parent
 
 
-def create_app(database_path: Path | None = None) -> FastAPI:
-    """Create the application with an isolated, configurable SQLite database."""
+def create_app(
+    database_path: Path | None = None,
+    *,
+    auth_secret_key: str | None = None,
+    auth_token_ttl_minutes: int | None = None,
+) -> FastAPI:
+    """Create the app with isolated SQLite storage and optional secured C1 routes."""
     db_path = database_path or settings.database_path
+    secret = settings.auth_jwt_secret if auth_secret_key is None else auth_secret_key
+    token_ttl = (
+        settings.auth_token_ttl_minutes
+        if auth_token_ttl_minutes is None
+        else auth_token_ttl_minutes
+    )
+    auth_ready = bool(secret and len(secret) >= 32)
+    if not 5 <= token_ttl <= 24 * 60:
+        raise RuntimeError("AUTH_TOKEN_TTL_MINUTES must be between 5 and 1440")
+    if settings.app_env in {"production", "prod", "public"} and not auth_ready:
+        raise RuntimeError(
+            "AUTH_JWT_SECRET must be configured with at least 32 characters "
+            "before a public/production launch"
+        )
+
     tortoise_config = build_tortoise_config(db_path)
 
     @asynccontextmanager
@@ -55,6 +76,10 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         StaticFiles(directory=PACKAGE_DIR / "static"),
         name="static",
     )
+    auth_router, current_user, require_admin = create_auth_router(secret, token_ttl)
+    application.include_router(auth_router)
+    application.state.get_current_user = current_user
+    application.state.require_admin = require_admin
 
     @application.get("/", include_in_schema=False)
     def index() -> FileResponse:

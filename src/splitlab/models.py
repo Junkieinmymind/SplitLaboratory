@@ -354,3 +354,25 @@ class Reminder(Model):
                 name="chk_reminder_values",
             )
         ]
+
+
+
+class AuditLog(Model):
+    """Append-only audit metadata for privileged account operations."""
+
+    audit_id = fields.CharField(max_length=36, primary_key=True)
+    actor = fields.ForeignKeyField(
+        "models.User",
+        related_name="audit_events",
+        null=True,
+        on_delete=fields.SET_NULL,
+    )
+    action = fields.CharField(max_length=64)
+    entity_type = fields.CharField(max_length=32)
+    entity_id = fields.CharField(max_length=64)
+    details = fields.JSONField(default=dict)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "audit_log"
+        ordering = ["-created_at"]

@@ -11,7 +11,7 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite и Tortoise ORM: помимо `demo_events`, в main добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments и reminders с транзакционными сервисами. `src/splitlab/bnpl.py` обслуживает баланс/покупки/погашения; `src/splitlab/reminders.py` планирует и сохраняет напоминания. Эти новые операции пока не подключены к публичным `/api/v1` маршрутам или интерфейсу; Auth и миграция денежного API-контракта остаются следующим этапом.
+- FastAPI, SQLite и Tortoise ORM: помимо demo_events, в основной код добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments, reminders и audit log. src/splitlab/bnpl.py обслуживает доменные операции баланса/покупок/погашений; src/splitlab/reminders.py планирует и сохраняет напоминания. C1 Auth (Argon2/JWT, DB-backed роли и admin audit) реализуется отдельным PR; публичные BNPL API-маршруты и интеграция с интерфейсом остаются следующим этапом.
 - Reminder Agent: детерминированное формирование предстоящих/просроченных напоминаний, безопасный шаблонный fallback, опциональное перефразирование GigaChat и идемпотентное хранение по платежу/типу/каналу. Автоматической доставки пока нет.
 - Дополнительный Telegram-бот на aiogram.
 - Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
@@ -100,7 +100,7 @@ docker compose up --build
 
 SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. Reminder Agent integration adds a `reminders` table with a unique `(installment_id, kind, channel)` key. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates. `src/splitlab/reminders.py` persists a planned reminder only after rechecking the installment owner, current status, amount and due date; the database key makes retries idempotent and keeps in-app and Telegram records distinct.
 
-**Important:** these are domain models and service functions, not yet public app endpoints. The running UI continues to use the legacy `/api/*` routes. Auth (JWT/Argon2), the `/api/v1` route layer, and conversion between the legacy whole-RUB Risk Engine and the new integer-kopeck persistence boundary must be implemented before these operations are exposed to clients. Reminder records are stored as pending drafts only; there is no scheduler, background Telegram delivery or endpoint for listing reminders yet. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
+**Important:** C1 authentication endpoints are being added in a separate PR: registration, login, /api/v1/auth/me, profile display-name update, admin user listing and versioned account disable. All protected requests reload the user and role from SQLite; disabling the account revokes existing access tokens. Public registration can create only role user; the first admin is seeded by an operator command. JWT is disabled without an explicitly configured secret. The wallet/order/payment and reminder domain services still do not have their public /api/v1 routes and are not yet used by the running UI. Reminder records are stored as pending drafts only; there is no scheduler or background Telegram delivery. The legacy Risk Engine uses whole RUB while new persistence uses kopecks, so the money boundary must be migrated before exposing the new domain operations. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
 
 ## API
 
@@ -111,6 +111,12 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 | POST | /api/assess | Детерминированный расчёт и объяснение |
 | POST | /api/simulate | Четыре платежа и задержки |
 | GET | /api/metrics | Агрегированные счётчики событий |
+| POST | /api/v1/auth/register | Регистрация обычного пользователя |
+| POST | /api/v1/auth/login | Получение JWT Bearer token |
+| GET | /api/v1/auth/me | Текущая авторизованная учётная запись |
+| PATCH | /api/v1/users/me | Обновление псевдонима с version check |
+| GET | /api/v1/admin/users | Список пользователей (admin only) |
+| PATCH | /api/v1/admin/users/{user_id} | Отключение пользователя с audit log (admin only) |
 
 ## Общая файловая память AI
 
@@ -130,7 +136,7 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 
 ## Принцип безопасности
 
-Underwriter рассчитывает числовой лимит и решение; LLM может только сформулировать объяснение на основе уже рассчитанных значений. Legacy `/api/assess` не сохраняет финансовые входы. В схеме есть `DemoProfile` для синтетических значений только после opt-in, но публичный opt-in/auth workflow пока не реализован. SQLite также хранит агрегированные demo events и новые доменные записи виртуальных кошельков/заказов/платежей; реальные анкеты, займы и деньги не используются. Полный список ограничений — в docs/SECURITY.md.
+Underwriter рассчитывает числовой лимит и решение; LLM может только сформулировать объяснение на основе уже рассчитанных значений. Legacy /api/assess не сохраняет финансовые входы. Auth использует Argon2-хеши паролей и JWT, подписываемый обязательным внешним секретом; роль и active flag читаются из БД при каждом запросе. SQLite хранит учётные записи, audit metadata, агрегированные события и учебные виртуальные доменные записи (кошельки/ledger/заказы/платежи); исходные финансовые I/E/O не сохраняются без отдельного opt-in. Реальные анкеты, займы и деньги не используются. Полный список ограничений — в docs/SECURITY.md.
 
 ## Целевая спецификация MVP
 
