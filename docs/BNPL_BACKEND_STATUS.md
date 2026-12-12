@@ -19,6 +19,8 @@ legacy API remain unchanged.
 - Rollback-safe insufficient-funds checks and exact four-part payment schedules.
 - Integration tests covering order creation, balance/ledger reconciliation,
   idempotency, ownership, insufficient funds and plan completion.
+- Reminder persistence rechecks owner, installment status, amount and due date;
+  unique `(installment_id, kind, channel)` provides idempotent storage.
 
 ## Deliberately not exposed yet
 
@@ -42,3 +44,21 @@ delivery.
 The app currently creates additive tables using Tortoise schema generation.
 A versioned migration workflow is still needed before evolving an already
 deployed non-empty database schema.
+
+
+## Reminder persistence
+
+The deterministic Reminder Agent core was merged in PR #20. The persistence
+stage adds the `reminders` table and `persist_reminder()` in
+`src/splitlab/reminders.py`.
+
+A draft is stored only when its user owns the order/plan and the current
+installment status, amount and due date still match the facts used to generate
+the reminder. The database uniqueness key is
+`(installment_id, kind, channel)`: retries return the existing record, while
+in-app and Telegram channels remain independent. Cancellation at the order
+level prevents creation. Persistence only creates a `pending` record; it does
+not mark reminders sent, send Telegram messages, run a scheduler or change
+installment status.
+
+Public reminder endpoints, frontend integration and delivery remain future work.
