@@ -317,3 +317,40 @@ class Payment(Model):
                 name="chk_payment_values",
             )
         ]
+
+
+class Reminder(Model):
+    """Persisted, owner-scoped reminder draft; delivery is handled separately."""
+
+    reminder_id = fields.CharField(max_length=36, primary_key=True)
+    user = fields.ForeignKeyField(
+        "models.User", related_name="reminders", on_delete=fields.RESTRICT
+    )
+    installment = fields.ForeignKeyField(
+        "models.Installment", related_name="reminders", on_delete=fields.RESTRICT
+    )
+    kind = fields.CharField(max_length=16)
+    channel = fields.CharField(max_length=16)
+    scheduled_for = fields.DatetimeField()
+    sent_at = fields.DatetimeField(null=True)
+    status = fields.CharField(max_length=16, default="pending")
+    message_text = fields.TextField()
+    template_id = fields.CharField(max_length=64, null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+    version = fields.IntField(default=1)
+
+    class Meta:
+        table = "reminders"
+        unique_together = (("installment", "kind", "channel"),)
+        ordering = ["-scheduled_for"]
+        constraints = [
+            CheckConstraint(
+                check=(
+                    "kind IN ('upcoming', 'overdue') "
+                    "AND channel IN ('inapp', 'telegram') "
+                    "AND status IN ('pending', 'sent', 'failed', 'cancelled')"
+                ),
+                name="chk_reminder_values",
+            )
+        ]
