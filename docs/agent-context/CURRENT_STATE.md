@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> Последняя проверка: 12 декабря 2026 года. PR #21 включён в main; CI для merge-коммита прошёл успешно. Перед следующей задачей обнови статусы веток, PR и workflow.
+> Последняя проверка: 12 декабря 2026 года. PR #21 (wallet/ledger) и PR #20 (Reminder Agent core) включены в main; PR #23 добавляет persistence reminders и проходит CI. Перед следующей задачей обнови статусы веток, PR и workflow.
 
 ## 1. Назначение продукта
 
@@ -58,7 +58,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 4. AI-агенты внутри продукта
 
-В main продуктовая цепочка содержит Underwriter и Explainer. Reminder Agent реализован в отдельной ветке `feature/SL-reminder-agent` и открыт в PR #20; CI и 29 unit-тестов проходят. Однако PR #20 ещё не объединён в main, а persistence напоминаний, API-интеграция и автоматическая доставка отсутствуют.
+В main есть Underwriter и Explainer, а Reminder Agent core добавлен PR #20 (12.12.2026): детерминированные upcoming/overdue правила по backend facts, injected clock, шаблонный fallback и опциональное безопасное перефразирование GigaChat. Persistence для pending drafts добавлена в отдельной backend-работе PR #23: проверка owner/status/amount/due_date и уникальность `(installment_id, kind, channel)`. Public `/api/v1/reminders`, UI, scheduler и фоновая Telegram delivery пока не реализованы.
 
 ## 5. Стек и инструменты
 
@@ -139,7 +139,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 9. Известные ограничения и незакрытые пробелы
 
-- Reminder Agent ещё не реализован.
+- Reminder Agent core находится в main после PR #20; pending reminder persistence реализована в PR #23 (до merge). Public API, UI, scheduler и delivery отсутствуют.
 - Доменные таблицы и сервисные операции для virtual wallets, top-ups, orders, payment plans, installments, payments и ledger уже находятся в main после PR #21. Но публичные API routes и Auth ещё не подключены, поэтому полный пользовательский сценарий из UI не работает; это не завершённый multi-user MVP.
 - В `main` 50 expected labels frozen, добавлены 9 boundary cases, evaluator сравнивает фактические ответы с эталоном; генератор больше не вызывает `calculate_limit`. CI подтвердил 59/59 rule-conformance.
 - Формула лимита — учебная эвристика, не банковская политика.
