@@ -10,6 +10,7 @@ import pytest
 from tortoise import Tortoise
 
 from splitlab.bnpl import (
+    BNPLServiceError,
     DomainConflict,
     InsufficientFunds,
     ResourceNotFound,
@@ -121,13 +122,14 @@ def test_wallet_order_payment_flow_is_atomic_and_owner_scoped(tmp_path) -> None:
                 )
             assert key_conflict.value.code == "IDEMPOTENCY_CONFLICT"
 
-            with pytest.raises(InsufficientFunds):
+            with pytest.raises(BNPLServiceError) as too_large:
                 await top_up_wallet(
                     owner_id,
                     2_000_001,
                     "too-large",
                     max_amount_minor=2_000_000,
                 )
+            assert too_large.value.code == "TOPUP_LIMIT_EXCEEDED"
 
             with pytest.raises(DomainConflict) as rejected:
                 await create_order_from_approved_application(
