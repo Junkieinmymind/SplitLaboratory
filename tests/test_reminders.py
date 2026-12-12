@@ -6,20 +6,28 @@ No network access, credentials or live Telegram/GigaChat calls are involved.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from tortoise import Tortoise
 
+from splitlab.bnpl import create_order_from_approved_application
+from splitlab.db import build_tortoise_config
+from splitlab.models import Installment, Product, Reminder, UnderwritingApplication, User
 from splitlab.reminders import (
     TEXT_MODE_FALLBACK,
     TEXT_MODE_GIGACHAT,
     TEXT_MODE_NONE,
     TEXT_MODE_TEMPLATE,
     InstallmentFacts,
+    ReminderPersistenceError,
     build_template_text,
     format_amount_minor,
     generate_reminder,
+    persist_reminder,
     plan_reminder,
     reminder_key,
 )
@@ -342,3 +350,136 @@ def test_naive_clock_is_treated_as_utc():
     )
     assert result.reminder is not None
     assert result.reminder.scheduled_for.tzinfo == UTC
+
+
+
+# --- persistence ----------------------------------------------------------------
+
+
+def test_reminder_persistence_is_owner_scoped_idempotent_and_rechecks_facts(tmp_path):
+    async def scenario() -> None:
+        await Tortoise.init(
+            config=build_tortoise_config(tmp_path / "reminders.sqlite3")
+        )
+        await Tortoise.generate_schemas(safe=True)
+        try:
+            owner_id = str(uuid4())
+            other_id = str(uuid4())
+            await User.create(
+                user_id=owner_id,
+                username="reminder-owner",
+                password_hash="test-only-not-a-real-password-hash",
+                role="user",
+            )
+            await User.create(
+                user_id=other_id,
+                username="reminder-other",
+                password_hash="test-only-not-a-real-password-hash",
+                role="user",
+            )
+            product = await Product.create(
+                product_id="reminder-product",
+                name="Synthetic reminder test product",
+                description="Not a real purchase",
+                category="demo",
+                price_minor=999_501,
+                is_active=True,
+            )
+            application = await UnderwritingApplication.create(
+                application_id=str(uuid4()),
+                user_id=owner_id,
+                product_id=product.product_id,
+                price_minor=999_501,
+                status="approved",
+            )
+            order = await create_order_from_approved_application(
+                application.application_id, date(2026, 12, 3)
+            )
+            parts = order["installments"]
+            first = parts[0]
+
+            facts = InstallmentFacts(
+                installment_id=first["installment_id"],
+                user_id=owner_id,
+                due_date=date.fromisoformat(first["due_date"]),
+                amount_minor=first["amount_minor"],
+                status=first["status"],
+            )
+            planned = plan_reminder(
+                facts,
+                now=NOW,
+                upcoming_window_days=5,
+                channel="inapp",
+            )
+            created = await persist_reminder(planned)
+            assert created["already_exists"] is False
+            assert created["status"] == "pending"
+            assert created["kind"] == "upcoming"
+            assert created["user_id"] == owner_id
+            assert await Reminder.all().count() == 1
+
+            retried = await persist_reminder(planned)
+            assert retried["already_exists"] is True
+            assert retried["reminder_id"] == created["reminder_id"]
+            assert await Reminder.all().count() == 1
+
+            # Same installment and kind may have an independent Telegram
+            # reminder; uniqueness is scoped to the delivery channel.
+            telegram_plan = plan_reminder(
+                facts,
+                now=NOW,
+                upcoming_window_days=5,
+                channel="telegram",
+            )
+            telegram_saved = await persist_reminder(telegram_plan)
+            assert telegram_saved["already_exists"] is False
+            assert await Reminder.all().count() == 2
+
+            # A caller cannot persist a reminder for a different user, even
+            # when the installment ID is known.
+            second = parts[1]
+            foreign_facts = InstallmentFacts(
+                installment_id=second["installment_id"],
+                user_id=other_id,
+                due_date=date.fromisoformat(second["due_date"]),
+                amount_minor=second["amount_minor"],
+                status=second["status"],
+            )
+            foreign_plan = plan_reminder(
+                foreign_facts,
+                now=NOW,
+                upcoming_window_days=14,
+                channel="inapp",
+            )
+            with pytest.raises(ReminderPersistenceError) as foreign:
+                await persist_reminder(foreign_plan)
+            assert foreign.value.code == "REMINDER_OWNER_MISMATCH"
+
+            # A planned payload cannot be persisted after the backend state
+            # changes. The service never turns an outdated pending reminder
+            # into an overdue one itself.
+            third = parts[2]
+            stale_facts = InstallmentFacts(
+                installment_id=third["installment_id"],
+                user_id=owner_id,
+                due_date=date.fromisoformat(third["due_date"]),
+                amount_minor=third["amount_minor"],
+                status=third["status"],
+            )
+            stale_plan = plan_reminder(
+                stale_facts,
+                now=NOW,
+                upcoming_window_days=30,
+                channel="inapp",
+            )
+            await Installment.filter(
+                installment_id=third["installment_id"]
+            ).update(status="overdue")
+            with pytest.raises(ReminderPersistenceError) as stale:
+                await persist_reminder(stale_plan)
+            assert stale.value.code == "REMINDER_FACTS_STALE"
+            assert await Reminder.all().count() == 2
+        finally:
+            await Tortoise.close_connections()
+
+    asyncio.run(scenario())
