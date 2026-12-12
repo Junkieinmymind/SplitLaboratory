@@ -11,7 +11,8 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite и Tortoise ORM: помимо `demo_events`, в main добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments и payments с транзакционными сервисами (`src/splitlab/bnpl.py`). Эти сервисы пока не подключены к публичным `/api/v1` маршрутам или интерфейсу; Auth и миграция денежного API-контракта остаются следующим этапом.
+- FastAPI, SQLite и Tortoise ORM: помимо `demo_events`, в main добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments и reminders с транзакционными сервисами. `src/splitlab/bnpl.py` обслуживает баланс/покупки/погашения; `src/splitlab/reminders.py` планирует и сохраняет напоминания. Эти новые операции пока не подключены к публичным `/api/v1` маршрутам или интерфейсу; Auth и миграция денежного API-контракта остаются следующим этапом.
+- Reminder Agent: детерминированное формирование предстоящих/просроченных напоминаний, безопасный шаблонный fallback, опциональное перефразирование GigaChat и идемпотентное хранение по платежу/типу/каналу. Автоматической доставки пока нет.
 - Дополнительный Telegram-бот на aiogram.
 - Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
 
@@ -97,9 +98,9 @@ docker compose up --build
 
 ## Database
 
-SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates.
+SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. Reminder Agent integration adds a `reminders` table with a unique `(installment_id, kind, channel)` key. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates. `src/splitlab/reminders.py` persists a planned reminder only after rechecking the installment owner, current status, amount and due date; the database key makes retries idempotent and keeps in-app and Telegram records distinct.
 
-**Important:** these are domain models and service functions, not yet public app endpoints. The running UI continues to use the legacy `/api/*` routes. Auth (JWT/Argon2), the `/api/v1` route layer, and conversion between the legacy whole-RUB Risk Engine and the new integer-kopeck persistence boundary must be implemented before these operations are exposed to clients. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
+**Important:** these are domain models and service functions, not yet public app endpoints. The running UI continues to use the legacy `/api/*` routes. Auth (JWT/Argon2), the `/api/v1` route layer, and conversion between the legacy whole-RUB Risk Engine and the new integer-kopeck persistence boundary must be implemented before these operations are exposed to clients. Reminder records are stored as pending drafts only; there is no scheduler, background Telegram delivery or endpoint for listing reminders yet. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
 
 ## API
 

@@ -29,6 +29,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from uuid import uuid4
+
+from tortoise.exceptions import IntegrityError
+from tortoise.transactions import in_transaction
+
+from splitlab.models import Installment, Order, PaymentPlan, Reminder
 
 from splitlab.config import settings
 
@@ -383,3 +389,146 @@ def _gigachat_completion(prompt: str) -> str | None:
     with GigaChat(**client_options) as client:
         response = client.chat.create(prompt)
         return response.messages[0].content[0].text
+
+
+
+class ReminderPersistenceError(RuntimeError):
+    """The trusted installment state no longer matches a planned reminder."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _stored_reminder_payload(item: Reminder, *, already_exists: bool) -> dict[str, object]:
+    return {
+        "reminder_id": item.reminder_id,
+        "user_id": item.user_id,
+        "installment_id": item.installment_id,
+        "kind": item.kind,
+        "channel": item.channel,
+        "scheduled_for": item.scheduled_for,
+        "sent_at": item.sent_at,
+        "status": item.status,
+        "message_text": item.message_text,
+        "template_id": item.template_id,
+        "version": item.version,
+        "already_exists": already_exists,
+    }
+
+
+async def persist_reminder(result: ReminderResult) -> dict[str, object]:
+    """Persist a planned reminder exactly once after rechecking trusted DB facts.
+
+    This function only creates a pending reminder record. It does not send
+    in-app or Telegram messages, schedule background work, or alter installment
+    status. The owner and current payment facts are read from SQLite; values in
+    the draft are never treated as authority by themselves.
+    """
+    if not isinstance(result, ReminderResult) or result.reminder is None:
+        raise ValueError("result must contain a reminder draft")
+
+    draft = result.reminder
+    if draft.kind not in REMINDER_KINDS or draft.channel not in REMINDER_CHANNELS:
+        raise ValueError("unsupported reminder kind or channel")
+    if result.reason != draft.kind:
+        raise ValueError("reminder result reason and draft kind do not match")
+    if draft.status != "pending":
+        raise ValueError("new reminders must start with pending status")
+
+    identity = {
+        "installment_id": draft.installment_id,
+        "kind": draft.kind,
+        "channel": draft.channel,
+    }
+    try:
+        async with in_transaction() as connection:
+            installment = (
+                await Installment.filter(installment_id=draft.installment_id)
+                .using_db(connection)
+                .first()
+            )
+            if installment is None:
+                raise ReminderPersistenceError(
+                    "INSTALLMENT_NOT_FOUND", "Installment does not exist"
+                )
+
+            plan = (
+                await PaymentPlan.filter(plan_id=installment.plan_id)
+                .using_db(connection)
+                .first()
+            )
+            if plan is None:
+                raise ReminderPersistenceError(
+                    "PAYMENT_PLAN_NOT_FOUND", "Payment plan does not exist"
+                )
+
+            order = (
+                await Order.filter(order_id=plan.order_id)
+                .using_db(connection)
+                .first()
+            )
+            if order is None or order.user_id != draft.user_id or plan.user_id != draft.user_id:
+                raise ReminderPersistenceError(
+                    "REMINDER_OWNER_MISMATCH",
+                    "Reminder recipient does not own this installment",
+                )
+
+            # The unique key is authoritative for idempotent retries. Check it
+            # before current-state validation so a repeated delivery attempt
+            # returns the original record even if the installment changed later.
+            existing = (
+                await Reminder.filter(**identity).using_db(connection).first()
+            )
+            if existing is not None:
+                return _stored_reminder_payload(existing, already_exists=True)
+
+            expected_status = "pending" if draft.kind == "upcoming" else "overdue"
+            if (
+                order.status == "cancelled"
+                or installment.status != expected_status
+                or installment.status != result.source_status
+                or installment.amount_minor != result.amount_minor
+                or installment.due_date != result.due_date
+            ):
+                raise ReminderPersistenceError(
+                    "REMINDER_FACTS_STALE",
+                    "Reminder draft no longer matches the current installment facts",
+                )
+
+            item = await Reminder.create(
+                reminder_id=str(uuid4()),
+                user_id=draft.user_id,
+                installment_id=draft.installment_id,
+                kind=draft.kind,
+                channel=draft.channel,
+                scheduled_for=draft.scheduled_for,
+                status="pending",
+                message_text=draft.message_text,
+                template_id=draft.template_id,
+                using_db=connection,
+            )
+            return _stored_reminder_payload(item, already_exists=False)
+    except IntegrityError:
+        # A concurrent worker may have inserted the same unique key between
+        # our read and insert. Re-read after the failed transaction and treat
+        # that case as an idempotent retry.
+        existing = await Reminder.filter(**identity).first()
+        if existing is not None and existing.user_id == draft.user_id:
+            return _stored_reminder_payload(existing, already_exists=True)
+        raise
+
+
+__all__ = [
+    "InstallmentFacts",
+    "ReminderDraft",
+    "ReminderPersistenceError",
+    "ReminderResult",
+    "build_template_text",
+    "format_amount_minor",
+    "generate_reminder",
+    "persist_reminder",
+    "plan_reminder",
+    "reminder_key",
+    "rephrase_text",
+]

@@ -3,9 +3,9 @@
 - Человек-владелец: @KotesNaiomnik
 - AI-профиль: `.github/agents/ai-integration-engineer.agent.md`
 - GitHub Issue: [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4)
-- Статус плана: чистая детерминированная логика Reminder Agent реализована в
-  ветке `feature/SL-reminder-agent`. Persistence `reminders`, API v1 и отправка
-  сообщений остаются за Backend/Frontend.
+- Статус плана: чистая логика Reminder Agent включена в main через PR #20;
+  модель `Reminder` и persistence service добавлены в backend PR #23. Public API,
+  frontend integration и доставка остаются следующими этапами.
 
 ## Цель
 
@@ -44,7 +44,8 @@ user_id/demo recipient, due_date, amount_minor, фактический backend s
 - Обработка `paid`, `paid_late`, `cancelled` и неизвестных статусов — напоминание
   не создаётся (безопасный пропуск).
 - Идемпотентность: ключ `(installment_id, kind, channel)` доступен вызывающей
-  стороне; постоянная уникальность остаётся за DB-констрейнтом Backend.
+  стороне и закреплён DB constraint в модели `Reminder`; `persist_reminder()`
+  повторно проверяет owner/status/amount/due_date до создания записи.
 - Шаблонный текст из безопасных фактов (сумма и дата).
 - Необязательный GigaChat, который только перефразирует шаблон.
 - Окно `upcoming_window_days` — обязательный явный параметр без выдуманного
@@ -63,13 +64,12 @@ user_id/demo recipient, due_date, amount_minor, фактический backend s
 
 ## Изменённые файлы
 
-- `src/splitlab/reminders.py` — новый модуль Reminder Agent.
-- `tests/test_reminders.py` — 29 детерминированных unit-тестов.
+- `src/splitlab/reminders.py` — детерминированный Reminder Agent и `persist_reminder()`.
+- `tests/test_reminders.py` — 29 детерминированных unit-тестов и integration test для БД/idempotency/ownership/stale facts.
 - `docs/AI_REMINDER_AGENT.md` — контракт, границы LLM, credentials.
 - `docs/agent-context/plans/SL-04-reminder-agent.md` — этот план.
 
-Существующие `agents.py`, `explanations.py`, `config.py`, `risk.py`, backend-модели,
-API-роутеры и frontend не изменялись.
+В persistence PR добавлена модель `Reminder` в `models.py`; legacy `agents.py`, `explanations.py`, `config.py`, `risk.py`, API routers и frontend не изменялись.
 
 ## Тесты
 
@@ -99,19 +99,16 @@ uv 0.13.13, Python 3.12.16):
 
 ## Открытые вопросы к Backend и Frontend (Issue #4)
 
-1. Backend: каким полем/состоянием выражается отменённый платёж, если `cancelled`
-   отсутствует в enum `installments` (например, `orders.status == "cancelled"`)?
-2. Backend/Product Owner: какое значение `upcoming_window_days` утверждено и где оно
+1. Backend/Product Owner: какое значение `upcoming_window_days` утверждено и где оно
    конфигурируется?
-3. Backend: какое точное правило `scheduled_for`?
-4. Backend: persistence-механизм и место `UNIQUE(installment_id, kind, channel)`.
-5. Frontend: какие поля in-app напоминания нужны интерфейсу?
-6. Frontend: какие данные нужны Telegram-клиенту для последующей интеграции?
+2. Backend: какое точное правило `scheduled_for`?
+3. Frontend: какие поля in-app напоминания нужны интерфейсу?
+4. Frontend: какие данные нужны Telegram-клиенту для последующей интеграции?
 
 ## Ограничения
 
-- Persistence `reminders`, API `/api/v1/reminders` и фоновая/реальная отправка не
-  реализованы: это Backend (Issue #2) и Frontend (Issue #5).
+- Persistence pending reminders реализована в PR #23. API `/api/v1/reminders`,
+  подключение к UI и фоновая/реальная отправка пока не реализованы (Backend/Frontend).
 - D2 (автосписание, virtual clock) и D5 (фоновая отправка Telegram) не затрагивались.
 - Заблокированы до ответа Backend: точное правило `scheduled_for`, источник статуса
   `cancelled`, производственное значение `upcoming_window_days`.
@@ -119,9 +116,7 @@ uv 0.13.13, Python 3.12.16):
 ## Следующий шаг
 
 Согласовать открытые вопросы в Issue #4 с @Ksenia-chop (Backend) и @LirikaLis
-(Frontend). После появления моделей `installments`/`reminders` подключить чистую
-логику к persistence через отдельный PR, добавив DB-уникальность
-`(installment_id, kind, channel)`.
+(Frontend). Следующий шаг — добавить owner-scoped API `/api/v1/reminders` после Auth и подключить UI. Delivery/scheduler не запускать без отдельного согласованного контракта.
 
 
 ## Интеграционный статус
