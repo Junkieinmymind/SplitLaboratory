@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
@@ -103,8 +103,8 @@ class UserResponse(BaseModel):
     role: Literal["user", "admin"]
     display_name: str | None
     is_active: bool
-    created_at: date | str
-    updated_at: date | str
+    created_at: datetime
+    updated_at: datetime
     version: int
 
 
@@ -128,3 +128,11 @@ class DisableUserRequest(BaseModel):
 
     is_active: Literal[False]
     version: int = Field(strict=True, gt=0)
+
+
+
+class UserListResponse(BaseModel):
+    items: list[UserResponse]
+    page: int
+    page_size: int
+    total: int
