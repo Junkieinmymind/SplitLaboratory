@@ -11,7 +11,8 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite-счётчики событий через Tortoise ORM, дополнительный Telegram-бот.
+- FastAPI, SQLite и Tortoise ORM: помимо `demo_events`, в main добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments и payments с транзакционными сервисами (`src/splitlab/bnpl.py`). Эти сервисы пока не подключены к публичным `/api/v1` маршрутам или интерфейсу; Auth и миграция денежного API-контракта остаются следующим этапом.
+- Дополнительный Telegram-бот на aiogram.
 - Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
 
 ## Управление Python-проектом
@@ -96,7 +97,9 @@ docker compose up --build
 
 ## Database
 
-SQLite access is implemented with Tortoise ORM. The current `demo_events` table is mapped in `src/splitlab/models.py`. The app safely creates the table when missing and keeps an existing table intact so earlier event metrics remain available. Database schema changes for accounts, purchases and installments are handled as a separate planned backend change.
+SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates.
+
+**Important:** these are domain models and service functions, not yet public app endpoints. The running UI continues to use the legacy `/api/*` routes. Auth (JWT/Argon2), the `/api/v1` route layer, and conversion between the legacy whole-RUB Risk Engine and the new integer-kopeck persistence boundary must be implemented before these operations are exposed to clients. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
 
 ## API
 
@@ -126,7 +129,7 @@ SQLite access is implemented with Tortoise ORM. The current `demo_events` table 
 
 ## Принцип безопасности
 
-Underwriter рассчитывает все суммы и статусы. LLM может только сформулировать объяснение на основе уже рассчитанных значений. Анкеты не сохраняются; SQLite хранит только тип и результат события. Полный список ограничений — в docs/SECURITY.md.
+Underwriter рассчитывает числовой лимит и решение; LLM может только сформулировать объяснение на основе уже рассчитанных значений. Legacy `/api/assess` не сохраняет финансовые входы. В схеме есть `DemoProfile` для синтетических значений только после opt-in, но публичный opt-in/auth workflow пока не реализован. SQLite также хранит агрегированные demo events и новые доменные записи виртуальных кошельков/заказов/платежей; реальные анкеты, займы и деньги не используются. Полный список ограничений — в docs/SECURITY.md.
 
 ## Целевая спецификация MVP
 
