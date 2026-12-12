@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> Последняя проверка: 12 декабря 2026 года. PR #21 (wallet/ledger) и PR #20 (Reminder Agent core) включены в main; PR #23 добавляет persistence reminders и проходит CI. Перед следующей задачей обнови статусы веток, PR и workflow.
+> Последняя проверка: 12 декабря 2026 года. PR #21 (wallet/ledger), PR #20 (Reminder Agent core) и PR #23 (reminder persistence) включены в main; post-merge CI для последнего коммита прошёл успешно. Перед следующей задачей обнови статусы веток, PR и workflow.
 
 ## 1. Назначение продукта
 
@@ -36,7 +36,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - `User`, `DemoProfile` (только для синтетического профиля с opt-in), `Product`;
 - `UnderwritingApplication`, `UnderwritingDecision`;
 - `Order`, `PaymentPlan`, `Installment`;
-- `Wallet`, `WalletTransaction` (append-only ledger), `Payment`; модель `Reminder` добавлена в PR #23.
+- `Wallet`, `WalletTransaction` (append-only ledger), `Payment`, `Reminder`.
 
 В `src/splitlab/bnpl.py` добавлены доменные операции:
 - создание виртуального кошелька;
@@ -46,7 +46,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - повтор операции с тем же ключом не создаёт дубликат; недостаточный баланс не создаёт payment/ledger debit;
 - после погашения всех четырёх частей заказ и план переходят в completed.
 
-Денежные суммы новых доменных записей хранятся целыми копейками (minor units); SQLite настроен с WAL, foreign keys и busy timeout. Интеграционные тесты покрывают точное деление суммы, ledger reconciliation, idempotency, ownership, insufficient funds, rejected application и завершение плана. PR #23 добавляет SQLite persistence reminders с уникальностью `(installment_id, kind, channel)` и повторной проверкой owner/status/amount/due_date.
+Денежные суммы новых доменных записей хранятся целыми копейками (minor units); SQLite настроен с WAL, foreign keys и busy timeout. Интеграционные тесты покрывают точное деление суммы, ledger reconciliation, idempotency, ownership, insufficient funds, rejected application и завершение плана. PR #23 добавил в main SQLite persistence reminders с уникальностью `(installment_id, kind, channel)` и повторной проверкой owner/status/amount/due_date.
 
 **Границы текущей реализации:**
 - Новые таблицы и сервисы существуют в `main`, но публичные `/api/v1` endpoints пока не добавлены. Нельзя считать, что UI или внешние клиенты уже работают с кошельками/платежами.
@@ -58,7 +58,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 4. AI-агенты внутри продукта
 
-В main есть Underwriter и Explainer, а Reminder Agent core добавлен PR #20 (12.12.2026): детерминированные upcoming/overdue правила по backend facts, injected clock, шаблонный fallback и опциональное безопасное перефразирование GigaChat. Persistence для pending drafts добавлена в отдельной backend-работе PR #23: проверка owner/status/amount/due_date и уникальность `(installment_id, kind, channel)`. Public `/api/v1/reminders`, UI, scheduler и фоновая Telegram delivery пока не реализованы.
+В main есть Underwriter и Explainer, а Reminder Agent core добавлен PR #20 (12.12.2026): детерминированные upcoming/overdue правила по backend facts, injected clock, шаблонный fallback и опциональное безопасное перефразирование GigaChat. Persistence для pending drafts также находится в main после PR #23: проверка owner/status/amount/due_date и уникальность `(installment_id, kind, channel)`. Public `/api/v1/reminders`, UI, scheduler и фоновая Telegram delivery пока не реализованы.
 
 ## 5. Стек и инструменты
 
@@ -91,7 +91,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#17](https://github.com/Junkieinmymind/SplitLaboratory/pull/17) | `feature/SL-risk-independent-benchmark` → `feature/agent-shared-memory` | Open, исходная работа участника; executable benchmark вошёл через PR #15/#18 | Benchmark methodology and 9 boundary cases |
 | [#18](https://github.com/Junkieinmymind/SplitLaboratory/pull/18) | `fix/priority-three-hardening` → `fix/project-audit-hardening` | **Merged 05.12.2026 в PR #15** | QA smoke, independent benchmark и Python 3.12 lock; merge `6c4950e5bca750260224724053dabcbf9405ac16` |
 | [#20](https://github.com/Junkieinmymind/SplitLaboratory/pull/20) | `feature/SL-reminder-agent` → `main` | **Merged 12.12.2026** (`4200b547f75f8fd1b318035f2caff6f4a2aa4073`) | Детерминированный Reminder Agent core, 29 unit-тестов |
-| [#23](https://github.com/Junkieinmymind/SplitLaboratory/pull/23) | `feature/SL-04-reminder-persistence` → `main` | Open; CI проходит на текущей ветке | Модель `Reminder`, уникальный ключ и безопасное идемпотентное persistence API внутри domain service; public routes не добавлены |
+| [#23](https://github.com/Junkieinmymind/SplitLaboratory/pull/23) | `feature/SL-04-reminder-persistence` → `main` | **Merged 12.12.2026** (`76a296b4341e488e675b24c073773730ea339a96`) | Модель `Reminder`, уникальный ключ, owner/facts revalidation и идемпотентное сохранение pending drafts; public routes не добавлены |
 | [#21](https://github.com/Junkieinmymind/SplitLaboratory/pull/21) | `feature/SL-02-wallet-ledger-foundation` → `main` | **Merged 12.12.2026** (`3629646ee244c6de5f13c34b6fbd687526b83369`) | Доменные модели wallets/ledger/orders/plans/installments/payments и транзакционные сервисы; публичные API routes/Auth пока не добавлены |
 
 `feature/agent-shared-memory` остаётся общей интеграционной веткой команды. PR #18 был объединён в audit-ветку PR #15, PR #15 — в `feature/agent-shared-memory`, а затем сама интеграционная ветка вошла в `main` через PR #12 → #10 → #8 → #1 05.12.2026. Исходные PR участников #16/#17 оставлены открытыми, чтобы сохранить историю и авторство; их дублирующие QA/Risk-изменения уже покрыты консолидированным кодом в `main`.
@@ -114,7 +114,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 |---|---|---|---|
 | [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @Ksenia-chop | Open; PR #21 добавил модели и доменные сервисы в main; остаются Auth, денежная граница, public API routes и integration with UI |
 | [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Open; исполняемая реализация консолидирована в feature через PR #15/#18; авторский PR #17 открыт |
-| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; core в main через PR #20, persistence подготовлена в PR #23; остаются API/UI/delivery и согласование reminder window/scheduled_for |
+| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; core и persistence в main через PR #20/#23; остаются API/UI/delivery и согласование reminder window/scheduled_for |
 | [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
 | [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @kraxmal123097 | Open; smoke/Docker checks консолидированы в feature через PR #15/#18; авторский PR #16 открыт |
 | [#11](https://github.com/Junkieinmymind/SplitLaboratory/issues/11) | Общая файловая память и onboarding AI | Product Owner | **Closed 05.12.2026**; PR #12 включён в `main` |
@@ -141,7 +141,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 9. Известные ограничения и незакрытые пробелы
 
-- Reminder Agent core находится в main после PR #20; pending reminder persistence реализована в PR #23 (до merge). Public API, UI, scheduler и delivery отсутствуют.
+- Reminder Agent core и pending reminder persistence находятся в main после PR #20/#23. Public API, UI, scheduler и delivery отсутствуют.
 - Доменные таблицы и сервисные операции для virtual wallets, top-ups, orders, payment plans, installments, payments и ledger уже находятся в main после PR #21. Но публичные API routes и Auth ещё не подключены, поэтому полный пользовательский сценарий из UI не работает; это не завершённый multi-user MVP.
 - В `main` 50 expected labels frozen, добавлены 9 boundary cases, evaluator сравнивает фактические ответы с эталоном; генератор больше не вызывает `calculate_limit`. CI подтвердил 59/59 rule-conformance.
 - Формула лимита — учебная эвристика, не банковская политика.
@@ -173,7 +173,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Telegram /demo использует Risk Engine; 50 CSV-сценариев обозначены как самосогласованные регрессионные фикстуры, а не независимый benchmark.
 - Обновлены устаревшие статусы PR/Issues и противоречивые формулировки в README и целевой спецификации.
 
-Объединённые PR #15/#18 сами по себе не добавляли auth и BNPL-платежи. Позже PR #21 добавил в main доменные модели и сервисы для virtual wallet/ledger/order/payment plan/installments/payments; публичные Auth/API routes и интеграция с UI всё ещё не завершены. Reminder Agent core уже интегрирован через PR #20; pending persistence добавляется через PR #23. Public API, UI и автоматическая доставка остаются незавершёнными. Несоответствие Python runtime закрывается в PR #18: lock создан в CI через uv 0.13.10 и проверяется `uv lock --check`.
+Объединённые PR #15/#18 сами по себе не добавляли auth и BNPL-платежи. Позже PR #21 добавил в main доменные модели и сервисы для virtual wallet/ledger/order/payment plan/installments/payments; публичные Auth/API routes и интеграция с UI всё ещё не завершены. Reminder Agent core и pending persistence интегрированы через PR #20/#23. Public API, UI и автоматическая доставка остаются незавершёнными. Несоответствие Python runtime закрывается в PR #18: lock создан в CI через uv 0.13.10 и проверяется `uv lock --check`.
 
 Основная ветка `main` больше не README-only: 05.12.2026 в неё интегрирована вся цепочка PR #12 → #10 → #8 → #1. Финальная сборка на merge-коммите `311c5e1d2d77b10fb282435699675220f0e44fea` прошла CI: [run #153](https://github.com/Junkieinmymind/SplitLaboratory/actions/runs/47494015046) — success.
 
@@ -182,7 +182,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 В PR #18 (`fix/priority-three-hardening`, был основан на PR #15) и последующем merge PR #15 объединены три ближайшие технические задачи:
 
-- QA/audit consolidation: сохраняется DB-aware `/api/health` из PR #15 (SELECT 1 и HTTP 503 `database_unavailable`); добавлены Docker HEALTHCHECK, black-box smoke каталога/assessment/four-part simulation/metrics и проверка SQLite volume после перезапуска. Runtime v1 E2E для Auth и публичных routes пока заблокирован: PR #21 добавил domain models/services для wallet/order/installments/payments, но не HTTP API; overdue gate и reminder persistence также ещё не подключены.
+- QA/audit consolidation: сохраняется DB-aware `/api/health` из PR #15 (SELECT 1 и HTTP 503 `database_unavailable`); добавлены Docker HEALTHCHECK, black-box smoke каталога/assessment/four-part simulation/metrics и проверка SQLite volume после перезапуска. Runtime v1 E2E для Auth и публичных routes пока заблокирован: PR #21 добавил domain models/services для wallet/order/installments/payments, а PR #23 — reminder persistence, но HTTP API ещё нет; overdue gate также не подключён.
 - Independent Risk benchmark: 50 frozen cases + 9 boundary cases, expected reason codes, генератор только входных данных, evaluator только сравнивает actual с frozen expected, AST guard запрещает circular generation. B05 исправлен: 10 050 ₽ при лимите 10 100 ₽ — approved. Финальный CI подтверждает 59/59 rule-conformance; это не predictive accuracy.
 - Python 3.12: `requires-python = ">=3.12,<3.13"`, Ruff `py312`, uv.lock с `requires-python = "==3.12.*"`; CI использует pinned uv 0.13.10 и `uv lock --check`.
 
