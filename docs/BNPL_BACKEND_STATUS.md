@@ -24,11 +24,11 @@ legacy API remain unchanged.
 
 ## Deliberately not exposed yet
 
-The services do not add public /api/v1 routes. The approved API contract
-requires JWT authentication, account creation/login and Argon2 password hashing.
-Those routes must not be exposed with caller-supplied user_id values in place
-of authenticated identity. Authentication and the corresponding dependency
-lock update are a separate coordinated stage.
+The C1 auth layer is implemented in the adjacent auth stage (PR #25): JWT
+identity, Argon2 hashing, DB-backed roles, registration/login, owner identity,
+admin listing/disable and transactional audit logging. The wallet/order/payment
+services still do not have public /api/v1 routes; those must depend on the auth
+identity rather than caller-supplied user IDs.
 
 The current Risk Engine still accepts whole RUB, while the target persistence
 contract uses kopecks. This branch does not silently convert or alter the
@@ -62,3 +62,5 @@ not mark reminders sent, send Telegram messages, run a scheduler or change
 installment status.
 
 Public reminder endpoints, frontend integration and delivery remain future work.
+C1 account authentication is now implemented in PR #25; domain API route integration
+is the next step.
