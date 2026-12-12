@@ -1,6 +1,6 @@
 # C1 Authentication implementation
 
-This branch implements the approved minimum account/security layer:
+The main branch now includes the approved minimum account/security layer via PR #25:
 
 - Public registration always creates role user; request bodies reject extra
   fields, so clients cannot supply or override a role.

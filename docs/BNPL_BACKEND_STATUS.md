@@ -24,7 +24,7 @@ legacy API remain unchanged.
 
 ## Deliberately not exposed yet
 
-The C1 auth layer is implemented in the adjacent auth stage (PR #25): JWT
+The C1 auth layer was integrated into main through PR #25: JWT
 identity, Argon2 hashing, DB-backed roles, registration/login, owner identity,
 admin listing/disable and transactional audit logging. The wallet/order/payment
 services still do not have public /api/v1 routes; those must depend on the auth
