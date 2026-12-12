@@ -99,14 +99,11 @@ uv 0.13.13, Python 3.12.16):
 
 ## Открытые вопросы к Backend и Frontend (Issue #4)
 
-1. Backend: каким полем/состоянием выражается отменённый платёж, если `cancelled`
-   отсутствует в enum `installments` (например, `orders.status == "cancelled"`)?
-2. Backend/Product Owner: какое значение `upcoming_window_days` утверждено и где оно
+1. Backend/Product Owner: какое значение `upcoming_window_days` утверждено и где оно
    конфигурируется?
-3. Backend: какое точное правило `scheduled_for`?
-4. Backend: persistence-механизм и место `UNIQUE(installment_id, kind, channel)`.
-5. Frontend: какие поля in-app напоминания нужны интерфейсу?
-6. Frontend: какие данные нужны Telegram-клиенту для последующей интеграции?
+2. Backend: какое точное правило `scheduled_for`?
+3. Frontend: какие поля in-app напоминания нужны интерфейсу?
+4. Frontend: какие данные нужны Telegram-клиенту для последующей интеграции?
 
 ## Ограничения
 
