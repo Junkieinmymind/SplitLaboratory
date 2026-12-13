@@ -1,66 +1,76 @@
-# Backend wallet and ledger foundation
+# BNPL backend — implementation status
 
-This branch introduces the first persistence layer for the approved BNPL domain
-contract. It is intentionally additive: the existing demo_events model and
-legacy API remain unchanged.
+## Persistence and domain services
 
-## Included
+SQLite + Tortoise ORM stores:
 
-- Tortoise models for local demo users, consented synthetic profiles, products,
-  underwriting application/decision records, orders, payment plans, installments,
-  virtual wallets, append-only wallet transactions and payment facts.
-- SQLite WAL, foreign-key enforcement and a 5-second busy timeout.
-- Integer minor units (kopecks) for all new financial records.
-- Atomic domain operations for wallet creation, virtual top-up, order/plan
-  creation from an approved application and installment repayment.
-- Idempotency keys on wallet ledger entries and payment facts.
-- Owner checks in service methods; missing/foreign-owned records return the same
-  not-found domain error.
-- Rollback-safe insufficient-funds checks and exact four-part payment schedules.
-- Integration tests covering order creation, balance/ledger reconciliation,
-  idempotency, ownership, insufficient funds and plan completion.
-- Reminder persistence rechecks owner, installment status, amount and due date;
-  unique `(installment_id, kind, channel)` provides idempotent storage.
+- users, consented synthetic demo_profiles, products;
+- underwriting applications and append-only decision snapshots;
+- orders, four-week payment plans and installments;
+- virtual wallets, append-only wallet_transactions and payment facts;
+- reminder drafts and append-only audit metadata.
 
-## Deliberately not exposed yet
+All new financial values are stored as integer kopecks. SQLite uses WAL,
+foreign-key enforcement and a busy timeout. A versioned migration workflow
+is still required before evolving an already deployed non-empty database.
 
-The C1 auth layer was integrated into main through PR #25: JWT
-identity, Argon2 hashing, DB-backed roles, registration/login, owner identity,
-admin listing/disable and transactional audit logging. The wallet/order/payment
-services still do not have public /api/v1 routes; those must depend on the auth
-identity rather than caller-supplied user IDs.
+## Authenticated API v1
 
-The current Risk Engine still accepts whole RUB, while the target persistence
-contract uses kopecks. This branch does not silently convert or alter the
-risk formula. Underwriting application/decision persistence is modeled, but
-the coordinated money-utility and API-boundary migration must happen before
-the new assessment API is wired to it.
+The v1 router uses the C1 dependency from Auth. Identity, active status and role
+are reloaded from SQLite on protected requests; request bodies never supply a
+trusted user_id. Foreign-owned objects return 404.
 
-Likewise, overdue status remains a trusted backend fact. This branch can pay an
-installment already marked overdue as paid_late, but it does not invent a
-virtual clock, automatic overdue ticker, late fees or recurring Telegram
-delivery.
+Implemented routes:
 
-The app currently creates additive tables using Tortoise schema generation.
-A versioned migration workflow is still needed before evolving an already
-deployed non-empty database schema.
+- Auth: register, login, me, profile and admin account controls.
+- Wallet: GET own balance, own transaction history, idempotent demo top-up.
+- Catalog: list/detail with filters; admin create/update with audit and version.
+- Underwriting: limit quote, application creation, own application list/detail.
+- Purchases: own orders and plans; installments list; manual virtual payment;
+  own payments history.
+- Reminders: own reminder list/detail.
+- Admin: read-only risk rules.
 
+C1 account authentication was merged in PR #25. PR #27 adds the BNPL domain API
+and the additional C2/C5 behavior; branch CI passed 78 pytest tests, Ruff,
+wheel packaging, Docker build/healthcheck/API smoke and SQLite restart smoke.
 
-## Reminder persistence
+## Money boundary and Risk Engine
 
-The deterministic Reminder Agent core was merged in PR #20. The persistence
-stage adds the `reminders` table and `persist_reminder()` in
-`src/splitlab/reminders.py`.
+The public v1 API accepts money as canonical strings with two decimal places
+(e.g. "90000.50"); floats and JSON number values are rejected. The database and
+Python domain layer use integer kopecks. The v1 calculate_limit_minor function
+implements the approved formula in minor units:
 
-A draft is stored only when its user owns the order/plan and the current
-installment status, amount and due date still match the facts used to generate
-the reminder. The database uniqueness key is
-`(installment_id, kind, channel)`: retries return the existing record, while
-in-app and Telegram channels remain independent. Cancellation at the order
-level prevents creation. Persistence only creates a `pending` record; it does
-not mark reminders sent, send Telegram messages, run a scheduler or change
-installment status.
+- D = max(I - E - O, 0)
+- L0 = min(0.30 * D, 3,000,000 minor)
+- L = floor((L0 * k) / 10,000) * 10,000 minor
+- k = 1.00 on_time, 0.75 no_history, 0.40 late
+- minimum limit = 100,000 minor
 
-Public reminder endpoints, frontend integration and delivery remain future work.
-C1 account authentication is now implemented in PR #25; domain API route integration
-is the next step.
+The old calculate_limit and legacy /api/assess route remain unchanged in whole
+RUB for compatibility and the frozen risk benchmark. LLM only explains the
+calculated result; it does not calculate or change the limit.
+
+## C2 and C5
+
+Synthetic I/E/O values are stored only after explicit profile_storage_consent.
+Revoking consent deletes demo_profiles; audit_log records the consent action
+without storing the financial values. Without opt-in, values are used only for
+the current request.
+
+C5 checks only an installment already marked overdue by a trusted backend
+process. An active overdue installment causes a new application to be stored
+as rejected with OVERDUE_ACTIVE and prevents order/payment-plan creation. A
+past due_date alone never changes installment status.
+
+## Deliberate limitations
+
+- The web UI still uses legacy /api/* routes; frontend migration to v1 is
+  separate work. The APIs can be exercised via /docs or authenticated clients.
+- Reminder endpoints read pending drafts. There is no scheduler, background
+  dispatch or real Telegram delivery yet.
+- No virtual clock, automatic debit, fees, payment provider, bank integration,
+  real money or real lending.
+- The current service uses additive Tortoise schema generation. Versioned
+  migrations and safe upgrade tests remain required.
