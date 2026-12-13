@@ -13,7 +13,7 @@
 
 1. Развивать текущий static HTML/CSS/JS frontend; React/Vite и Nginx не внедряются в рамках Issue #5.
 2. Использовать фактические runtime endpoints из src/splitlab/auth.py, src/splitlab/bnpl_api.py и DTO из src/splitlab/schemas.py.
-3. Реализовать регистрацию/вход, просмотр виртуального кошелька, идемпотентное пополнение, каталог, transient synthetic profile, заявку/решение, график, ручное учебное погашение, историю операций и чтение сохранённых reminder drafts.
+3. Реализовать регистрацию/вход, просмотр виртуального кошелька, идемпотентное пополнение, каталог, transient synthetic profile, заявку/решение, историю покупок, график, ручное учебное погашение, историю операций и чтение сохранённых reminder drafts.
 4. Реализовать loading/empty/success/validation/server/unauthorized/forbidden states.
 5. Не хранить bearer token и финансовый профиль в localStorage/sessionStorage/cookies/URL. Токен живёт только в памяти вкладки. Профиль передаётся с profile_storage_consent=false и не сохраняется сервером.
 6. Напоминания только читаются из backend. Не имитировать их генерацию, scheduler, доставку Telegram или реальные уведомления.
