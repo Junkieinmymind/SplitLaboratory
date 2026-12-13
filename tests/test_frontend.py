@@ -28,6 +28,7 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
         "/products",
         "/underwriting/me/limit",
         "/underwriting/applications",
+        "/orders",
         "/installments",
         "/reminders",
     ):
