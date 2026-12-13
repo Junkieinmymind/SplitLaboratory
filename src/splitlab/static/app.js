@@ -112,6 +112,7 @@ function clearSession() {
   byId("application-form").reset();
   byId("topup-form").reset();
   byId("products").replaceChildren(node("p", "empty-state", "Войди, чтобы загрузить каталог."));
+  byId("orders-list").replaceChildren();
   byId("installments-list").replaceChildren();
   byId("transactions-list").replaceChildren();
   byId("reminders-list").replaceChildren();
@@ -225,6 +226,29 @@ async function loadProducts() {
   catalog = result.items || [];
   renderProducts();
 }
+async function loadOrders() {
+  const result = await request("/orders?page=1&page_size=100");
+  const container = byId("orders-list");
+  container.replaceChildren();
+  if (!result.items || !result.items.length) {
+    emptyState(container, "Покупок пока нет. Одобренная заявка создаст заказ и график.");
+    return;
+  }
+  result.items.forEach((item) => {
+    const row = node("article", "data-row");
+    const detail = node("div", "data-row-main");
+    const productName = item.product && item.product.name ? item.product.name : "Учебная покупка";
+    detail.append(node("strong", "", productName));
+    const plan = item.payment_plan;
+    const planInfo = plan
+      ? plan.payments_count + " платежа · " + statusLabel(plan.status)
+      : statusLabel(item.status);
+    detail.append(node("span", "data-subtitle", planInfo + " · " + new Date(item.created_at).toLocaleDateString("ru-RU")));
+    row.append(detail);
+    row.append(node("strong", "data-amount", rubles(item.total)));
+    container.append(row);
+  });
+}
 async function loadInstallments() {
   const result = await request("/installments?page=1&page_size=100");
   const container = byId("installments-list");
@@ -292,7 +316,7 @@ async function loadReminders() {
 }
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
-    loadWallet(), loadProducts(), loadInstallments(), loadTransactions(), loadReminders()
+    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()
   ]);
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
@@ -314,7 +338,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await Promise.all([loadWallet(), loadInstallments(), loadTransactions()]);
+    await Promise.all([loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -415,7 +439,16 @@ byId("topup-form").addEventListener("submit", async (event) => {
 });
 
 byId("limit-button").addEventListener("click", async () => {
-  const form = new FormData(byId("application-form"));
+  const applicationForm = byId("application-form");
+  const profileFields = ["income", "monthly_expenses", "existing_obligations"];
+  for (const name of profileFields) {
+    const field = applicationForm.elements.namedItem(name);
+    if (!field.value.trim() || !field.checkValidity()) {
+      field.reportValidity();
+      return;
+    }
+  }
+  const form = new FormData(applicationForm);
   const button = byId("limit-button");
   setButtonBusy(button, true, "Рассчитываем…");
   try {
@@ -472,7 +505,7 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await Promise.all([loadInstallments(), loadTransactions()]);
+    await Promise.all([loadOrders(), loadInstallments(), loadTransactions()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
