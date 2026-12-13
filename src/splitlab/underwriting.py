@@ -166,6 +166,16 @@ async def create_application_bundle(
                 },
             }
         ]
+        public_reasons = [
+            {
+                "code": reason["code"],
+                "params": {
+                    "price": _money(reason["params"]["price_minor"]),
+                    "limit": _money(reason["params"]["limit_minor"]),
+                },
+            }
+            for reason in reasons
+        ]
         await UnderwritingDecision.create(
             decision_id=decision_id,
             application_id=application_id,
@@ -259,7 +269,7 @@ async def create_application_bundle(
                 "engine_version": ENGINE_VERSION,
                 "ruleset_version": RULESET_VERSION,
             },
-            "reasons": reasons,
+            "reasons": public_reasons,
             "explanation": explanation_text,
             "explanation_source": "llm" if source in {"gigachat", "llm"} else "template",
             "order": order_payload,
