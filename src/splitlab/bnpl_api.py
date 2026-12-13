@@ -56,7 +56,6 @@ from splitlab.schemas import (
 from splitlab.underwriting import (
     ENGINE_VERSION,
     RULESET_VERSION,
-    RISK_CONFIG_SNAPSHOT,
     create_application_bundle,
     get_history_kind,
 )
