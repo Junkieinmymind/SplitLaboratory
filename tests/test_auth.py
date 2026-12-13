@@ -185,6 +185,18 @@ def test_admin_can_list_and_disable_users_with_audit_and_token_revocation(
         forbidden = client.get("/api/v1/admin/users", headers=target_headers)
         assert forbidden.status_code == 403
 
+        ordinary_risk_rules = client.get(
+            "/api/v1/admin/risk-rules",
+            headers=target_headers,
+        )
+        assert ordinary_risk_rules.status_code == 403
+
+        risk_rules = client.get("/api/v1/admin/risk-rules", headers=admin_headers)
+        assert risk_rules.status_code == 200
+        assert risk_rules.json()["risk_rules"]["maximum_limit"] == "30000.00"
+        assert risk_rules.json()["risk_rules"]["minimum_limit"] == "1000.00"
+        assert risk_rules.json()["risk_rules"]["rounding_step"] == "100.00"
+
         listing = client.get(
             "/api/v1/admin/users?page=1&page_size=10",
             headers=admin_headers,
