@@ -371,8 +371,12 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         if payload.category not in CATALOG_CATEGORIES:
             raise _error(422, "VALIDATION_ERROR", "Unknown product category")
         price_minor = parse_money(payload.price)
-        if price_minor <= 0:
-            raise _error(422, "VALIDATION_ERROR", "Product price must be positive")
+        if price_minor < 4:
+            raise _error(
+                422,
+                "AMOUNT_TOO_SMALL",
+                "Product price must be at least four kopecks to create four positive installments.",
+            )
         try:
             async with in_transaction() as connection:
                 product = await Product.create(
@@ -427,8 +431,12 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             ):
                 raise _error(422, "VALIDATION_ERROR", "Unknown product category")
             if changes.get("price") is not None:
-                if parse_money(changes["price"]) <= 0:
-                    raise _error(422, "VALIDATION_ERROR", "Product price must be positive")
+                if parse_money(changes["price"]) < 4:
+                    raise _error(
+                        422,
+                        "AMOUNT_TOO_SMALL",
+                        "Product price must be at least four kopecks to create four positive installments.",
+                    )
             for key, value in changes.items():
                 if key == "version":
                     continue
