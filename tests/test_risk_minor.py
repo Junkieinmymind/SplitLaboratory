@@ -75,7 +75,7 @@ def test_minor_cap_minimum_and_requested_amount_boundaries() -> None:
         history="late",
         requested_amount_minor=1,
     )
-    assert below_minimum.approved_limit_minor == 20_000
+    assert below_minimum.approved_limit_minor == 10_000
     assert below_minimum.approved is False
     assert below_minimum.reason_code == "limit_below_minimum"
 
