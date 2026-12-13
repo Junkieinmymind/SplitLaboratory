@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 HistoryStatus = Literal["on_time", "no_history", "late"]
 MoneyString = str
@@ -116,7 +116,7 @@ class UpdateMeRequest(BaseModel):
 
     version: int = Field(strict=True, gt=0)
     display_name: str | None = Field(default=None, max_length=80)
-    profile_storage_consent: bool | None = None
+    profile_storage_consent: StrictBool | None = None
     profile: SyntheticProfileInput | None = None
 
     @field_validator("display_name")
@@ -166,7 +166,7 @@ class UnderwritingApplicationRequest(BaseModel):
 
     product_id: str = Field(min_length=1, max_length=64)
     profile: SyntheticProfileInput | None = None
-    profile_storage_consent: bool = False
+    profile_storage_consent: StrictBool = False
     first_due_date: date | None = None
 
     @field_validator("profile")
