@@ -144,7 +144,18 @@ def create_app(
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
         if not request.url.path.startswith("/api/v1/"):
-            return JSONResponse(status_code=422, content={"detail": exc.errors()})
+            legacy_errors = [
+                {
+                    "type": error.get("type", "validation_error"),
+                    "loc": [str(part) for part in error.get("loc", ())],
+                    "msg": error.get("msg", "Invalid value"),
+                }
+                for error in exc.errors()
+            ]
+            return JSONResponse(
+                status_code=422,
+                content={"detail": legacy_errors},
+            )
         issues = [
             {
                 "location": [str(part) for part in error.get("loc", ())],
