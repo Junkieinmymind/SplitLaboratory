@@ -237,8 +237,9 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         except ResourceNotFound as exc:
             raise _error(404, "NOT_FOUND", str(exc)) from exc
         return {
-            **wallet,
+            "wallet_id": wallet["wallet_id"],
             "balance": format_money(wallet["balance_minor"]),
+            "version": wallet["version"],
             "notice": DEMO_NOTICE,
         }
 
@@ -255,6 +256,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 raise ResourceNotFound()
             query = WalletTransaction.filter(wallet_id=wallet.wallet_id)
             if kind is not None:
+                if kind not in {"seed_grant", "topup", "payment", "late_fee", "refund"}:
+                    raise _error(422, "VALIDATION_ERROR", "Unknown wallet transaction kind")
                 query = query.filter(kind=kind)
             total = await query.count()
             items = await (
@@ -668,6 +671,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                     "due_date": item["due_date"],
                     "status": item["status"],
                     "paid_at": item["paid_at"],
+                    "late_fee": "0.00",
                 }
                 for item in plan["installments"]
             ],
