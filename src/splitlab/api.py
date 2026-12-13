@@ -8,15 +8,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from tortoise import connections
 from tortoise.contrib.fastapi import RegisterTortoise
 
 from splitlab.agents import run_assessment
 from splitlab.auth import create_auth_router
+from splitlab.bnpl_api import create_bnpl_router, seed_catalogue
 from splitlab.config import settings
 from splitlab.db import build_tortoise_config
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
@@ -32,7 +35,7 @@ def create_app(
     auth_secret_key: str | None = None,
     auth_token_ttl_minutes: int | None = None,
 ) -> FastAPI:
-    """Create the app with isolated SQLite storage and optional secured C1 routes."""
+    """Create the app with isolated SQLite storage and secured C1/BNPL v1 routes."""
     db_path = database_path or settings.database_path
     secret = settings.auth_jwt_secret if auth_secret_key is None else auth_secret_key
     token_ttl = (
@@ -43,6 +46,8 @@ def create_app(
     auth_ready = bool(secret and len(secret) >= 32)
     if not 5 <= token_ttl <= 24 * 60:
         raise RuntimeError("AUTH_TOKEN_TTL_MINUTES must be between 5 and 1440")
+    if settings.wallet_max_topup_minor <= 0:
+        raise RuntimeError("WALLET_MAX_TOPUP_MINOR must be positive")
     if settings.app_env in {"production", "prod", "public"} and not auth_ready:
         raise RuntimeError(
             "AUTH_JWT_SECRET must be configured with at least 32 characters "
@@ -60,6 +65,7 @@ def create_app(
             use_tz=True,
             timezone="UTC",
         ):
+            await seed_catalogue()
             yield
 
     application = FastAPI(
@@ -71,6 +77,82 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request_id = str(uuid4())
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    @application.exception_handler(HTTPException)
+    async def http_error_handler(request: Request, exc: HTTPException):
+        if not request.url.path.startswith("/api/v1/"):
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers,
+            )
+        code_by_status = {
+            401: "UNAUTHORIZED",
+            403: "FORBIDDEN",
+            404: "NOT_FOUND",
+            409: "CONFLICT",
+            422: "VALIDATION_ERROR",
+            503: "SERVICE_UNAVAILABLE",
+        }
+        detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        code = detail if detail.isupper() and len(detail) <= 64 else code_by_status.get(
+            exc.status_code, "REQUEST_ERROR"
+        )
+        message_by_code = {
+            "UNAUTHORIZED": "Требуется действующая авторизация.",
+            "FORBIDDEN": "Недостаточно прав для выполнения операции.",
+            "NOT_FOUND": "Запрошенный объект не найден.",
+            "VERSION_CONFLICT": "Объект изменён другим действием.",
+            "INSUFFICIENT_FUNDS": "Недостаточно средств на виртуальном балансе.",
+            "IDEMPOTENCY_CONFLICT": "Ключ идемпотентности уже использован для другой операции.",
+            "OVERDUE_ACTIVE": "У пользователя есть непогашенный платёж со статусом overdue.",
+            "AUTH_NOT_CONFIGURED": "Авторизация не настроена для этого окружения.",
+        }
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": {
+                    "code": code,
+                    "message": message_by_code.get(code, detail),
+                    "details": None,
+                    "request_id": request.state.request_id,
+                }
+            },
+            headers=exc.headers,
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        if not request.url.path.startswith("/api/v1/"):
+            return JSONResponse(status_code=422, content={"detail": exc.errors()})
+        issues = [
+            {
+                "location": [str(part) for part in error.get("loc", ())],
+                "message": error.get("msg", "Invalid value"),
+                "type": error.get("type", "validation_error"),
+            }
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Запрос не прошёл проверку формата и ограничений.",
+                    "details": {"issues": issues},
+                    "request_id": request.state.request_id,
+                }
+            },
+        )
+
     application.mount(
         "/static",
         StaticFiles(directory=PACKAGE_DIR / "static"),
@@ -78,6 +160,7 @@ def create_app(
     )
     auth_router, current_user, require_admin = create_auth_router(secret, token_ttl)
     application.include_router(auth_router)
+    application.include_router(create_bnpl_router(current_user, require_admin))
     application.state.get_current_user = current_user
     application.state.require_admin = require_admin
 
