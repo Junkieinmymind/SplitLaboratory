@@ -285,8 +285,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     @router.post("/wallets/me/topup", status_code=201)
     async def wallet_topup(
         payload: WalletTopUpRequest,
-        user: User = Depends(current_user_dependency),
         response: Response,
+        user: User = Depends(current_user_dependency),
     ):
         amount_minor = parse_money(payload.amount)
         try:
