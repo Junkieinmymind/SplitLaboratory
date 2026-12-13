@@ -253,7 +253,7 @@ async def create_application_bundle(
             "decision": {
                 "decision_id": decision_id,
                 "status": "approved" if approved else "rejected",
-                "limit": _money(int(risk_decision["approved_limit"]) * 100),
+                "limit": _money(int(risk_decision["approved_limit_minor"])),
                 "reason_code": reason_code,
                 "history_kind": history_kind,
                 "engine_version": ENGINE_VERSION,
