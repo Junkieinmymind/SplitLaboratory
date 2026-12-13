@@ -141,11 +141,22 @@ function statusLabel(status) {
     paid: "Оплачен",
     overdue: "Просрочен",
     paid_late: "Оплачен с задержкой",
+    active: "Активен",
+    completed: "Завершён",
     sent: "Отправлено",
     failed: "Ошибка",
     cancelled: "Отменено",
     approved: "Одобрено",
     rejected: "Отклонено"
+  };
+  return labels[status] || status;
+}
+function reminderStatusLabel(status) {
+  const labels = {
+    pending: "Черновик, ожидает отправки",
+    sent: "Отправлено",
+    failed: "Не отправлено",
+    cancelled: "Отменено"
   };
   return labels[status] || status;
 }
@@ -309,7 +320,7 @@ async function loadReminders() {
     detail.append(node("strong", "", item.kind === "upcoming" ? "Предстоящий платёж" : "Просроченный платёж"));
     detail.append(node("span", "data-subtitle", "Канал: " + item.channel + " · " + new Date(item.scheduled_for).toLocaleString("ru-RU")));
     row.append(detail);
-    row.append(node("span", "status-text", statusLabel(item.status)));
+    row.append(node("span", "status-text", reminderStatusLabel(item.status)));
     if (item.message_text) row.append(node("p", "reminder-message", item.message_text));
     container.append(row);
   });
