@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -12,7 +11,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
-from splitlab.agents import run_assessment
 from splitlab.bnpl import (
     BNPLServiceError,
     DomainConflict,
@@ -24,13 +22,7 @@ from splitlab.bnpl import (
     top_up_wallet,
 )
 from splitlab.config import settings
-from splitlab.money import (
-    MoneyFormatError,
-    UnsupportedRiskPrecision,
-    format_money,
-    parse_money,
-    to_whole_rubles,
-)
+from splitlab.money import MoneyFormatError, format_money, parse_money
 from splitlab.models import (
     AuditLog,
     DemoProfile,
@@ -59,6 +51,8 @@ from splitlab.underwriting import (
     create_application_bundle,
     get_history_kind,
 )
+from splitlab.risk import calculate_limit_minor
+from splitlab.explanations import explain_decision_minor
 
 DEMO_NOTICE = (
     "Это учебная симуляция. Баланс и операции виртуальные; реальные деньги "
@@ -170,18 +164,13 @@ async def _application_payload(application: UnderwritingApplication) -> dict[str
 
 def _profile_minor(profile: Any) -> dict[str, int]:
     try:
-        values = {
+        return {
             "income_minor": parse_money(profile.income),
             "expenses_minor": parse_money(profile.monthly_expenses),
             "obligations_minor": parse_money(profile.existing_obligations),
         }
-        for key, value in values.items():
-            to_whole_rubles(value, field_name=key)
-        return values
     except MoneyFormatError as exc:
         raise _error(422, "VALIDATION_ERROR", str(exc)) from exc
-    except UnsupportedRiskPrecision as exc:
-        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
 
 
 async def _resolve_profile(
@@ -203,27 +192,15 @@ async def _resolve_profile(
         "expenses_minor": stored.monthly_expenses_minor,
         "obligations_minor": stored.monthly_obligations_minor,
     }
-    try:
-        for key, value in profile.items():
-            to_whole_rubles(value, field_name=key)
-    except UnsupportedRiskPrecision as exc:
-        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
     return profile, None
 
 
 def _risk_inputs(profile: dict[str, int]) -> dict[str, int]:
-    try:
-        return {
-            "income": to_whole_rubles(profile["income_minor"], field_name="income"),
-            "monthly_expenses": to_whole_rubles(
-                profile["expenses_minor"], field_name="monthly_expenses"
-            ),
-            "existing_obligations": to_whole_rubles(
-                profile["obligations_minor"], field_name="existing_obligations"
-            ),
-        }
-    except (MoneyFormatError, UnsupportedRiskPrecision) as exc:
-        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
+    return {
+        "income_minor": profile["income_minor"],
+        "monthly_expenses_minor": profile["expenses_minor"],
+        "existing_obligations_minor": profile["obligations_minor"],
+    }
 
 
 def create_bnpl_router(current_user_dependency, admin_dependency):
@@ -497,27 +474,15 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             )
         risk_profile = _risk_inputs(profile)
         history = await get_history_kind(user.user_id)
-        risk_history = history
-        result = await asyncio.to_thread(
-            run_assessment,
-            {
-                **risk_profile,
-                "history": risk_history,
-                "requested_amount": 1,
-            },
-        )
-        decision = result["decision"]
+        decision = calculate_limit_minor(
+            **risk_profile,
+            history=history,
+            requested_amount_minor=1,
+        ).to_dict()
         return {
-            "disposable_income": format_money(
-                max(
-                    profile["income_minor"]
-                    - profile["expenses_minor"]
-                    - profile["obligations_minor"],
-                    0,
-                )
-            ),
-            "baseline_limit": format_money(int(decision["baseline_limit"]) * 100),
-            "available_limit": format_money(int(decision["approved_limit"]) * 100),
+            "disposable_income": format_money(decision["disposable_income_minor"]),
+            "baseline_limit": format_money(decision["baseline_limit_minor"]),
+            "available_limit": format_money(decision["approved_limit_minor"]),
             "history_status": history,
             "history_multiplier": decision["history_multiplier"],
             "engine_version": ENGINE_VERSION,
@@ -548,22 +513,12 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
 
         risk_profile = _risk_inputs(profile)
         history = await get_history_kind(user.user_id)
-        price_rubles = product.price_minor // 100
-        if product.price_minor % 100:
-            raise _error(
-                422,
-                "AMOUNT_PRECISION_UNSUPPORTED",
-                "Product prices must be whole RUB until the Risk Engine minor-unit migration.",
-            )
-        risk_result = await asyncio.to_thread(
-            run_assessment,
-            {
-                **risk_profile,
-                "history": history,
-                "requested_amount": price_rubles,
-            },
-        )
-        risk_decision = risk_result["decision"]
+        risk_decision = calculate_limit_minor(
+            **risk_profile,
+            history=history,
+            requested_amount_minor=product.price_minor,
+        ).to_dict()
+        explanation, explanation_mode = explain_decision_minor(risk_decision)
         first_due_date = payload.first_due_date or (
             datetime.now(UTC).date() + timedelta(days=7)
         )
@@ -577,8 +532,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 price_minor=product.price_minor,
                 risk_decision=risk_decision,
                 history_kind=history,
-                explanation=risk_result["explanation"],
-                explanation_source=risk_result["explanation_mode"],
+                explanation=explanation,
+                explanation_source=explanation_mode,
                 first_due_date=first_due_date,
                 consented_profile=consented_profile,
             )
