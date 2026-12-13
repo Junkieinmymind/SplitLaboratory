@@ -30,6 +30,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             },
         )
         assert registered.status_code == 201
+        assert registered.headers.get("X-Request-ID")
         created = registered.json()
         assert created["username"] == "demo_user"
         assert created["role"] == "user"
@@ -55,7 +56,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             },
         )
         assert duplicate.status_code == 409
-        assert duplicate.json()["detail"] == "username_exists"
+        assert duplicate.json()["error"]["code"] == "USERNAME_EXISTS"
 
         too_short = client.post(
             "/api/v1/auth/register",
@@ -96,7 +97,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             json={"version": 1, "display_name": "Stale Write"},
         )
         assert stale_update.status_code == 409
-        assert stale_update.json()["detail"] == "VERSION_CONFLICT"
+        assert stale_update.json()["error"]["code"] == "VERSION_CONFLICT"
 
         wrong_password = client.post(
             "/api/v1/auth/login",
@@ -220,7 +221,7 @@ def test_admin_can_list_and_disable_users_with_audit_and_token_revocation(
             json={"is_active": False, "version": 1},
         )
         assert self_disable.status_code == 409
-        assert self_disable.json()["detail"] == "cannot_disable_self"
+        assert self_disable.json()["error"]["code"] == "CANNOT_DISABLE_SELF"
 
     with sqlite3.connect(database_path) as connection:
         audit = connection.execute(
@@ -247,7 +248,7 @@ def test_auth_endpoints_are_disabled_without_a_configured_secret(tmp_path) -> No
             },
         )
         assert response.status_code == 503
-        assert response.json()["detail"] == "auth_not_configured"
+        assert response.json()["error"]["code"] == "AUTH_NOT_CONFIGURED"
 
 
 def test_public_environment_refuses_to_start_without_a_strong_secret(
