@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
@@ -286,7 +286,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def wallet_topup(
         payload: WalletTopUpRequest,
         user: User = Depends(current_user_dependency),
-        response: Response = None,
+        response: Response,
     ):
         amount_minor = parse_money(payload.amount)
         try:
@@ -429,7 +429,10 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 "price_minor": product.price_minor,
                 "is_active": product.is_active,
             }
-            if "category" in changes and changes["category"] not in CATALOG_CATEGORIES:
+            if (
+                changes.get("category") is not None
+                and changes["category"] not in CATALOG_CATEGORIES
+            ):
                 raise _error(422, "VALIDATION_ERROR", "Unknown product category")
             for key, value in changes.items():
                 if key == "version":
@@ -467,7 +470,16 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         existing_obligations: str | None = None,
         user: User = Depends(current_user_dependency),
     ):
-        if income is None or monthly_expenses is None or existing_obligations is None:
+        supplied_values = (income, monthly_expenses, existing_obligations)
+        if any(value is not None for value in supplied_values) and not all(
+            value is not None for value in supplied_values
+        ):
+            raise _error(
+                422,
+                "VALIDATION_ERROR",
+                "Передайте все три поля профиля или ни одного.",
+            )
+        if all(value is None for value in supplied_values):
             profile, _ = await _resolve_profile(user.user_id, None)
         else:
             profile = _profile_minor(
@@ -637,6 +649,31 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             raise _error(404, "NOT_FOUND", "Order not found")
         return await _order_payload(order)
 
+    async def _owned_plan_response(plan_id: str, user_id: str):
+        try:
+            plan = await get_payment_plan_for_user(plan_id, user_id)
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        return {
+            "plan_id": plan["plan_id"],
+            "order_id": plan["order_id"],
+            "payments_count": plan["payments_count"],
+            "interval_days": plan["interval_days"],
+            "first_due_date": plan["first_due_date"],
+            "status": plan["status"],
+            "installments": [
+                {
+                    "installment_id": item["installment_id"],
+                    "sequence_no": item["sequence_no"],
+                    "amount": format_money(int(item["amount_minor"])),
+                    "due_date": item["due_date"],
+                    "status": item["status"],
+                    "paid_at": item["paid_at"],
+                }
+                for item in plan["installments"]
+            ],
+        }
+
     @router.get("/payment-plans")
     async def payment_plans(
         page: int = Query(default=1, ge=1),
@@ -652,7 +689,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         )
         return {
             "items": [
-                await get_payment_plan_for_user(row.plan_id, user.user_id) for row in rows
+                await _owned_plan_response(row.plan_id, user.user_id) for row in rows
             ],
             "page": page,
             "page_size": page_size,
@@ -664,22 +701,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         plan_id: str,
         user: User = Depends(current_user_dependency),
     ):
-        try:
-            plan = await get_payment_plan_for_user(plan_id, user.user_id)
-        except ResourceNotFound as exc:
-            raise _error(404, "NOT_FOUND", str(exc)) from exc
-        return {
-            **plan,
-            "installments": [
-                {
-                    **item,
-                    "amount": format_money(
-                        int(item["amount_minor"])
-                    ),
-                }
-                for item in plan["installments"]
-            ],
-        }
+        return await _owned_plan_response(plan_id, user.user_id)
 
     @router.get("/installments")
     async def installments(
