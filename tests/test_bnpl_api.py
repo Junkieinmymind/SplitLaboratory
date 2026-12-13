@@ -197,7 +197,7 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
         assert own_reminders.json()["total"] == 0
 
 
-def test_money_boundary_rejects_json_numbers_and_fractional_risk_inputs(tmp_path) -> None:
+def test_money_boundary_rejects_json_numbers_and_supports_fractional_risk_inputs(tmp_path) -> None:
     with TestClient(create_app(tmp_path / "money-boundary.sqlite3", auth_secret_key=AUTH_SECRET)) as client:
         headers = _register_and_login(client, "money_owner")
 
@@ -218,8 +218,8 @@ def test_money_boundary_rejects_json_numbers_and_fractional_risk_inputs(tmp_path
                 "existing_obligations": "10000.00",
             },
         )
-        assert fractional_profile.status_code == 422
-        assert fractional_profile.json()["error"]["code"] == "AMOUNT_PRECISION_UNSUPPORTED"
+        assert fractional_profile.status_code == 200, fractional_profile.text
+        assert fractional_profile.json()["available_limit"] == "10100.00"
 
         exceeded = client.post(
             "/api/v1/wallets/me/topup",
