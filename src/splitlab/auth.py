@@ -16,7 +16,7 @@ from tortoise.transactions import in_transaction
 from pwdlib import PasswordHash
 
 from splitlab.models import AuditLog, DemoProfile, User, Wallet
-from splitlab.money import parse_money, to_whole_rubles
+from splitlab.money import UnsupportedRiskPrecision, parse_money, to_whole_rubles
 from splitlab.schemas import (
     AuthLoginRequest,
     AuthRegisterRequest,
@@ -236,8 +236,14 @@ def create_auth_router(
                     "expenses_minor": parse_money(payload.profile.monthly_expenses),
                     "obligations_minor": parse_money(payload.profile.existing_obligations),
                 }
-                for field_name, amount_minor in profile_values.items():
-                    to_whole_rubles(amount_minor, field_name=field_name)
+                try:
+                    for field_name, amount_minor in profile_values.items():
+                        to_whole_rubles(amount_minor, field_name=field_name)
+                except UnsupportedRiskPrecision as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="AMOUNT_PRECISION_UNSUPPORTED",
+                    ) from exc
 
                 profile = (
                     await DemoProfile.filter(user_id=user.user_id)
