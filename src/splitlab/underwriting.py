@@ -10,6 +10,7 @@ from tortoise.transactions import in_transaction
 
 from splitlab.bnpl import split_amount_into_four
 from splitlab.models import (
+    AuditLog,
     DemoProfile,
     Installment,
     Order,
@@ -122,6 +123,15 @@ async def create_application_bundle(
                         "updated_at",
                     ],
                 )
+            await AuditLog.create(
+                audit_id=str(uuid4()),
+                actor_id=user_id,
+                action="profile.consent.granted",
+                entity_type="demo_profile",
+                entity_id=user_id,
+                details={"profile_storage_consent": True, "source": "underwriting_application"},
+                using_db=connection,
+            )
 
         active_overdue = await get_active_overdue(user_id, using_db=connection)
         approved = bool(risk_decision["approved"]) and not active_overdue
