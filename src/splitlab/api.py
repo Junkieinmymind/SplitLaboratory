@@ -103,8 +103,18 @@ def create_app(
             503: "SERVICE_UNAVAILABLE",
         }
         detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
-        code = detail if detail.isupper() and len(detail) <= 64 else code_by_status.get(
-            exc.status_code, "REQUEST_ERROR"
+        known_detail_codes = {
+            "username_exists": "USERNAME_EXISTS",
+            "auth_not_configured": "AUTH_NOT_CONFIGURED",
+            "cannot_disable_self": "CANNOT_DISABLE_SELF",
+            "user_not_active": "UNAUTHORIZED",
+            "idempotency_conflict": "IDEMPOTENCY_CONFLICT",
+        }
+        code = known_detail_codes.get(
+            detail,
+            detail if detail.isupper() and len(detail) <= 64 else code_by_status.get(
+                exc.status_code, "REQUEST_ERROR"
+            ),
         )
         message_by_code = {
             "UNAUTHORIZED": "Требуется действующая авторизация.",
@@ -115,6 +125,8 @@ def create_app(
             "IDEMPOTENCY_CONFLICT": "Ключ идемпотентности уже использован для другой операции.",
             "OVERDUE_ACTIVE": "У пользователя есть непогашенный платёж со статусом overdue.",
             "AUTH_NOT_CONFIGURED": "Авторизация не настроена для этого окружения.",
+            "USERNAME_EXISTS": "Имя пользователя уже занято.",
+            "CANNOT_DISABLE_SELF": "Администратор не может отключить собственную учётную запись.",
         }
         return JSONResponse(
             status_code=exc.status_code,
