@@ -37,6 +37,8 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
     assert '"/installments/"' in script.text
     assert "Idempotency-Key" in script.text
     assert "profile_storage_consent: false" in script.text
+    assert "Черновик, ожидает отправки" in script.text
+    assert "reminderStatusLabel(item.status)" in script.text
     assert "localStorage" not in script.text
     assert "sessionStorage" not in script.text
     assert styles.status_code == 200
