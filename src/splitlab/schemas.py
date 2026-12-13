@@ -135,6 +135,8 @@ class UpdateMeRequest(BaseModel):
             raise ValueError("profile is required when enabling profile storage consent")
         if consent is False and value is not None:
             raise ValueError("profile must be omitted when revoking profile storage consent")
+        if value is not None and consent is not True:
+            raise ValueError("profile values can only be sent with explicit storage consent")
         return value
 
 
