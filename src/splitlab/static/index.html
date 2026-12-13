@@ -1,48 +1,156 @@
 <!doctype html>
-<html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="SplitLab — учебный BNPL-симулятор с прозрачным расчётом и графиком платежей.">
-<title>SplitLab — учимся управлять покупками</title><link rel="stylesheet" href="/static/styles.css"></head>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SplitLab — учебный BNPL-симулятор с виртуальным балансом, прозрачным расчётом и графиком платежей.">
+  <meta name="theme-color" content="#17231f">
+  <title>SplitLab — осознанные покупки и платежи</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
 <body>
-<header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span> SplitLab</a>
-<nav><a href="#market">Маркетплейс</a><a href="#calculator">Расчёт</a><a href="#simulator">Симулятор</a></nav><span class="demo-tag">УЧЕБНЫЙ РЕЖИМ</span></header>
-<main>
-<section class="hero"><div class="hero-copy"><p class="eyebrow">BUY NOW · PAY LATER · LEARN</p>
-<h1>Покупай осознанно.<br><span>Планируй заранее.</span></h1>
-<p class="hero-lead">Проверь, как работает оплата частями, разберись в расчёте лимита и посмотри, как просрочка влияет на график платежей.</p>
-<a class="primary-link" href="#calculator">Попробовать симулятор <span>→</span></a></div>
-<div class="hero-panel"><div class="panel-top"><span>ПРИМЕР ПОКУПКИ</span><span class="status-dot">● учебный</span></div>
-<div class="panel-price">12 000 ₽</div><div class="panel-caption">Четыре равных платежа</div>
-<div class="mini-schedule"><div class="mini-step"><b>3 000 ₽</b><span>Неделя 1</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 2</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 3</span></div><div class="mini-step"><b>3 000 ₽</b><span>Неделя 4</span></div></div>
-<p class="panel-note">Никаких реальных списаний — только модель.</p></div></section>
-<section class="section" id="market"><div class="section-heading"><div><p class="eyebrow">01 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div>
-<p>Выбери товар — его цена автоматически попадёт в калькулятор.</p></div>
-<div id="products" class="product-grid" aria-live="polite"><div class="loading-card">Загружаем товары…</div></div></section>
-<section class="section calculator-section" id="calculator"><div class="section-heading"><div><p class="eyebrow">02 / ПРОВЕРЬ РАСЧЁТ</p><h2>Калькулятор лимита</h2></div>
-<p>Алгоритм открыт: итоговое решение вычисляет код, а не языковая модель.</p></div>
-<div class="work-grid"><form id="assessment-form" class="surface form-grid">
-<label>Доход в месяц, ₽<input name="income" type="number" min="0" max="100000000" value="90000" required></label>
-<label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="100000000" value="35000" required></label>
-<label>Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="100000000" value="10000" required></label>
-<label>История платежей<select name="history"><option value="on_time">Платежи вовремя</option><option value="no_history" selected>Нет истории</option><option value="late">Были просрочки</option></select></label>
-<label class="wide">Стоимость покупки, ₽<input name="requested_amount" id="requested-amount" type="number" min="1" max="100000000" value="12000" required></label>
-<button class="button button-dark wide" type="submit">Рассчитать учебный лимит <span>→</span></button></form>
-<div id="assessment-result" class="surface result-card" aria-live="polite"><div class="result-placeholder"><span class="placeholder-icon">↗</span><h3>Здесь появится результат</h3><p>Заполни данные и запусти расчёт. Все суммы представлены в рублях.</p></div></div></div>
-<p class="micro-note">Формула демонстрационная: свободный доход × 30%, максимум 30 000 ₽, затем поправка на историю платежей. Это не банковский скоринг.</p></section>
-<section class="section" id="simulator"><div class="section-heading"><div><p class="eyebrow">03 / ПОСМОТРИ НА СЦЕНАРИИ</p><h2>Симулятор платежей</h2></div>
-<p>Сравни график без просрочек и с задержками. Штрафы не начисляются.</p></div>
-<div class="work-grid"><form id="simulation-form" class="surface form-grid">
-<label>Сумма покупки, ₽<input id="simulation-amount" name="purchase_amount" type="number" min="1" value="12000" required></label>
-<label>Дата первого платежа<input name="first_payment_date" type="date" required></label>
-<div class="wide delay-title">Задержка каждого платежа, дней</div>
-<div class="delay-grid"><label>Неделя 1<input name="late_days" type="number" min="0" max="90" value="0"></label>
-<label>Неделя 2<input name="late_days" type="number" min="0" max="90" value="0"></label>
-<label>Неделя 3<input name="late_days" type="number" min="0" max="90" value="0"></label>
-<label>Неделя 4<input name="late_days" type="number" min="0" max="90" value="0"></label></div>
-<button class="button button-dark wide" type="submit">Построить график <span>→</span></button></form>
-<div id="simulation-result" class="surface schedule-card" aria-live="polite"><div class="result-placeholder"><span class="placeholder-icon">▦</span><h3>Твой график появится здесь</h3><p>Укажи дату и задержки по неделям.</p></div></div></div></section>
-<section class="principles"><div><span>01</span><h3>Прозрачная математика</h3><p>Лимит считает отдельный алгоритм. Все коэффициенты можно проверить.</p></div>
-<div><span>02</span><h3>Понятные объяснения</h3><p>AI объясняет уже готовый результат и не может менять цифры или решение.</p></div>
-<div><span>03</span><h3>Без реальных денег</h3><p>Только вымышленные товары, синтетические данные и учебные сценарии.</p></div></section></main>
-<footer><a class="brand" href="/"><span class="brand-mark">S</span> SplitLab</a><span>Образовательный прототип · никаких кредитов и платежей</span><a href="/docs">API</a></footer>
-<script src="/static/app.js" defer></script></body></html>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="SplitLab — на главную"><span class="brand-mark">S</span> SplitLab</a>
+    <nav aria-label="Основная навигация">
+      <a href="#catalog">Каталог</a>
+      <a href="#account" class="auth-only" hidden>Кошелёк</a>
+      <a href="#payments" class="auth-only" hidden>Платежи</a>
+    </nav>
+    <span class="demo-tag">УЧЕБНЫЙ РЕЖИМ</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">BUY NOW · PAY LATER · LEARN</p>
+        <h1>Покупай осознанно.<br><span>Планируй заранее.</span></h1>
+        <p class="hero-lead">Изучи, как работает оплата частями: получи учебное решение, пополни виртуальный баланс и управляй графиком четырёх платежей.</p>
+        <div class="hero-note"><span class="note-icon">✓</span><span>Только вымышленные товары и виртуальные деньги. Никаких реальных кредитов или списаний.</span></div>
+      </div>
+      <aside class="hero-panel" aria-label="Пример плана платежей">
+        <div class="panel-top"><span>ПРИМЕР ПЛАНА</span><span class="status-dot">● учебный</span></div>
+        <div class="panel-price">12 000 ₽</div>
+        <div class="panel-caption">Четыре равных платежа</div>
+        <div class="mini-schedule">
+          <div class="mini-step"><b>3 000 ₽</b><span>Неделя 1</span></div>
+          <div class="mini-step"><b>3 000 ₽</b><span>Неделя 2</span></div>
+          <div class="mini-step"><b>3 000 ₽</b><span>Неделя 3</span></div>
+          <div class="mini-step"><b>3 000 ₽</b><span>Неделя 4</span></div>
+        </div>
+        <p class="panel-note">Пример иллюстративный. Условия каждой покупки рассчитываются сервером.</p>
+      </aside>
+    </section>
+
+    <section class="auth-section" id="auth-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">НАЧНИ СЕЙЧАС</p><h2>Вход в SplitLab</h2></div>
+        <p>Создай учебный аккаунт или войди в существующий.</p>
+      </div>
+      <div class="auth-layout">
+        <div class="surface auth-card">
+          <div class="auth-tabs" role="tablist" aria-label="Авторизация">
+            <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true">Войти</button>
+            <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false">Регистрация</button>
+          </div>
+          <form id="login-form" class="auth-form">
+            <label>Имя пользователя<input name="username" autocomplete="username" minlength="3" maxlength="64" required></label>
+            <label>Пароль<input name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required></label>
+            <button class="button button-dark" type="submit">Войти <span>→</span></button>
+          </form>
+          <form id="register-form" class="auth-form" hidden>
+            <label>Имя пользователя<input name="username" autocomplete="username" minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]{3,64}" required><small>3–64 символа: латинские буквы, цифры, точка, дефис или подчёркивание.</small></label>
+            <label>Отображаемое имя<input name="display_name" autocomplete="name" maxlength="80"></label>
+            <label>Пароль<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Не менее 12 символов.</small></label>
+            <button class="button button-dark" type="submit">Создать аккаунт <span>→</span></button>
+          </form>
+          <p id="auth-message" class="form-message" role="status" aria-live="polite"></p>
+        </div>
+        <div class="auth-aside">
+          <span class="aside-number">01</span>
+          <h3>Твой личный учебный кабинет</h3>
+          <p>В аккаунте доступны виртуальный кошелёк, история операций, график платежей и черновики напоминаний.</p>
+          <p class="small-muted">Для локального запуска должна быть настроена переменная <code>AUTH_JWT_SECRET</code> длиной не менее 32 символов.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="workspace" id="workspace" hidden>
+      <div class="workspace-heading">
+        <div><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h2>Привет, <span id="user-name">пользователь</span></h2><p class="muted">Управляй учебными операциями и следи за платежами.</p></div>
+        <button type="button" id="logout-button" class="button button-light">Выйти</button>
+      </div>
+
+      <section id="account" class="section account-section">
+        <div class="section-heading"><div><p class="eyebrow">01 / ТВОИ СРЕДСТВА</p><h2>Виртуальный кошелёк</h2></div><p>Пополнение и погашение происходят только внутри учебной модели.</p></div>
+        <div class="account-grid">
+          <article class="balance-card">
+            <span class="card-label">ТЕКУЩИЙ БАЛАНС</span>
+            <strong id="wallet-balance">—</strong>
+            <span id="wallet-notice" class="balance-note">Виртуальные средства · не реальные деньги</span>
+          </article>
+          <form id="topup-form" class="surface topup-card">
+            <div><p class="eyebrow">ВИРТУАЛЬНОЕ ПОПОЛНЕНИЕ</p><h3>Добавить средства</h3></div>
+            <label>Сумма, ₽<input name="amount" type="number" min="0.01" max="100000" step="0.01" placeholder="Например, 5000.00" required></label>
+            <button class="button button-dark" type="submit">Пополнить кошелёк <span>→</span></button>
+            <p class="small-muted">Действует учебный лимит пополнения, установленный сервером.</p>
+          </form>
+        </div>
+        <p id="wallet-message" class="form-message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="catalog" class="section">
+        <div class="section-heading"><div><p class="eyebrow">02 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div><p>Выбери вымышленный товар, чтобы создать заявку на оплату частями.</p></div>
+        <div id="products" class="product-grid" aria-live="polite"><div class="loading-card">Загружаем каталог…</div></div>
+      </section>
+
+      <section class="section application-section" id="application">
+        <div class="section-heading"><div><p class="eyebrow">03 / ПОЛУЧИ РЕШЕНИЕ</p><h2>Профиль и заявка</h2></div><p>Риск-движок рассчитает лимит по введённым значениям. Объяснение не меняет числовое решение.</p></div>
+        <div class="application-grid">
+          <form id="application-form" class="surface form-grid">
+            <div class="selected-product wide" id="selected-product">Сначала выбери товар в каталоге выше.</div>
+            <input type="hidden" name="product_id" id="selected-product-id">
+            <label>Доход в месяц, ₽<input name="income" type="number" min="0" max="999999999" step="0.01" value="90000.00" required></label>
+            <label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="999999999" step="0.01" value="35000.00" required></label>
+            <label class="wide">Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="999999999" step="0.01" value="10000.00" required></label>
+            <label class="wide">Дата первого платежа<input name="first_due_date" type="date" required></label>
+            <p class="privacy-note wide">Это синтетический профиль. Значения передаются серверу только в составе текущей заявки и не сохраняются без отдельного согласия.</p>
+            <div class="form-actions wide">
+              <button class="button button-light" id="limit-button" type="button">Рассчитать доступный лимит</button>
+              <button class="button button-dark" type="submit">Отправить заявку <span>→</span></button>
+            </div>
+            <p id="application-message" class="form-message wide" role="status" aria-live="polite"></p>
+          </form>
+          <div class="surface decision-card" id="decision-card" aria-live="polite">
+            <div class="result-placeholder"><span class="placeholder-icon">↗</span><h3>Здесь появится решение</h3><p>Выбери товар и отправь заявку. Результат рассчитывается серверным алгоритмом.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="payments" class="section">
+        <div class="section-heading"><div><p class="eyebrow">04 / УПРАВЛЯЙ ГРАФИКОМ</p><h2>Платежи и история</h2></div><p>Погашение возможно только в пределах виртуального баланса. Сумма берётся из серверного графика.</p></div>
+        <div class="payments-grid">
+          <div class="surface data-card">
+            <div class="card-heading"><h3>Мои платежи</h3><button type="button" class="text-button" id="refresh-button">Обновить</button></div>
+            <div id="installments-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем платежи…</p></div>
+          </div>
+          <div class="surface data-card">
+            <div class="card-heading"><h3>История кошелька</h3></div>
+            <div id="transactions-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем операции…</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-heading"><div><p class="eyebrow">05 / БУДЬ В КУРСЕ</p><h2>Напоминания</h2></div><p>Здесь показываются сохранённые черновики. Автоматическая отправка сообщений не включена.</p></div>
+        <div class="surface data-card">
+          <div id="reminders-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем напоминания…</p></div>
+        </div>
+      </section>
+      <p class="demo-disclaimer">SplitLab — образовательный прототип. Баланс, пополнения, заявки и погашения полностью виртуальны. Реальные кредиты, платежи, штрафы и отправка уведомлений отсутствуют.</p>
+    </section>
+  </main>
+
+  <footer><a class="brand" href="/"><span class="brand-mark">S</span> SplitLab</a><span>Образовательный прототип · никаких реальных денег</span><a href="/docs">API</a></footer>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
