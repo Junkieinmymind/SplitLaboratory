@@ -3,7 +3,7 @@
 - Человек-владелец: @LirikaLis
 - AI-профиль: .github/agents/frontend-telegram-ux.agent.md
 - GitHub Issue: https://github.com/Junkieinmymind/SplitLaboratory/issues/5
-- Статус: backend endpoints auth, wallet, catalog, underwriting, orders, installments, payments и reminder reads объединены в main через PR #21/#23/#25/#27. UI-интеграция реализована в PR #28 (ветка feature/SL-05-frontend-wallet-ui), CI push job прошёл; PR ещё открыт, merge не выполнен.
+- Статус: backend endpoints auth, wallet, catalog, underwriting, orders, installments, payments и reminder reads объединены в main через PR #21/#23/#25/#27. UI-интеграция реализована и объединена в main через PR #28 (merge commit 151b10e812d80f25a04f96f32724620a182f6e00); push и PR CI прошли.
 
 ## Цель
 
