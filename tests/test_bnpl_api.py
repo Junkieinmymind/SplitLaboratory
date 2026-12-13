@@ -228,3 +228,27 @@ def test_money_boundary_rejects_json_numbers_and_supports_fractional_risk_inputs
         )
         assert exceeded.status_code == 422
         assert exceeded.json()["error"]["code"] == "TOPUP_LIMIT_EXCEEDED"
+
+
+def test_application_reasons_expose_money_strings_not_internal_minor_units(tmp_path) -> None:
+    with TestClient(create_app(tmp_path / "reason-dto.sqlite3", auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "reason_owner")
+        response = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": {
+                    "income": "90000.50",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+                "first_due_date": "2026-12-20",
+            },
+        )
+        assert response.status_code == 201, response.text
+        reason = response.json()["reasons"][0]
+        assert reason["params"]["price"] == "8000.00"
+        assert reason["params"]["limit"] == "10100.00"
+        assert "price_minor" not in reason["params"]
+        assert "limit_minor" not in reason["params"]
