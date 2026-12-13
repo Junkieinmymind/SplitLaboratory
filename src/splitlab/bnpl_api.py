@@ -49,6 +49,7 @@ from splitlab.schemas import (
 from splitlab.underwriting import (
     ENGINE_VERSION,
     RULESET_VERSION,
+    RISK_CONFIG_SNAPSHOT,
     create_application_bundle,
     get_history_kind,
 )
@@ -824,6 +825,30 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             "message_text": row.message_text,
             "template_id": row.template_id,
             "version": row.version,
+        }
+
+
+    @router.get("/admin/risk-rules")
+    async def admin_risk_rules(actor: User = Depends(admin_dependency)):
+        """Expose the current demo rules to administrators without write routes."""
+        return {
+            "engine_version": ENGINE_VERSION,
+            "ruleset_version": RULESET_VERSION,
+            "risk_rules": {
+                "affordability_share": RISK_CONFIG_SNAPSHOT["affordability_share"],
+                "maximum_limit": format_money(
+                    RISK_CONFIG_SNAPSHOT["maximum_limit_minor"]
+                ),
+                "minimum_limit": format_money(
+                    RISK_CONFIG_SNAPSHOT["minimum_limit_minor"]
+                ),
+                "rounding_step": format_money(
+                    RISK_CONFIG_SNAPSHOT["rounding_minor"]
+                ),
+                "history_multipliers": dict(
+                    RISK_CONFIG_SNAPSHOT["history_multipliers"]
+                ),
+            },
         }
 
     return router
