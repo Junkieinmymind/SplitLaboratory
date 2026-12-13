@@ -18,6 +18,7 @@ class Settings:
     telegram_bot_token: str | None
     auth_jwt_secret: str | None
     auth_token_ttl_minutes: int
+    wallet_max_topup_minor: int
     app_env: str
 
     @classmethod
@@ -27,6 +28,7 @@ class Settings:
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         jwt_secret = os.getenv("AUTH_JWT_SECRET", "").strip()
         token_ttl = int(os.getenv("AUTH_TOKEN_TTL_MINUTES", "60"))
+        wallet_max_topup_minor = int(os.getenv("WALLET_MAX_TOPUP_MINOR", "10000000"))
         return cls(
             database_path=Path(
                 os.getenv("SPLITLAB_DB_PATH", ".splitlab/events.sqlite3")
@@ -41,6 +43,7 @@ class Settings:
             telegram_bot_token=bot_token or None,
             auth_jwt_secret=jwt_secret or None,
             auth_token_ttl_minutes=token_ttl,
+            wallet_max_topup_minor=wallet_max_topup_minor,
             app_env=os.getenv("SPLITLAB_ENV", "development").strip().lower(),
         )
 
