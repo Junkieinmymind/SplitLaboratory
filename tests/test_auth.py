@@ -311,7 +311,7 @@ def test_synthetic_profile_requires_opt_in_and_can_be_revoked(tmp_path) -> None:
                 "version": 1,
                 "profile_storage_consent": True,
                 "profile": {
-                    "income": "90000.00",
+                    "income": "90000.50",
                     "monthly_expenses": "35000.00",
                     "existing_obligations": "10000.00",
                 },
@@ -330,7 +330,7 @@ def test_synthetic_profile_requires_opt_in_and_can_be_revoked(tmp_path) -> None:
                 """,
                 (registered.json()["user_id"],),
             ).fetchone()
-        assert saved == (9_000_000, 3_500_000, 1_000_000)
+        assert saved == (9_000_050, 3_500_000, 1_000_000)
 
         revoked = client.patch(
             "/api/v1/users/me",
