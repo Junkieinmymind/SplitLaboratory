@@ -15,6 +15,7 @@ let accessToken = null;
 let currentUser = null;
 let catalog = [];
 const paymentKeys = new Map();
+let topupRetry = null;
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -105,6 +106,7 @@ function clearSession() {
   accessToken = null;
   currentUser = null;
   paymentKeys.clear();
+  topupRetry = null;
   byId("login-form").reset();
   byId("register-form").reset();
   byId("application-form").reset();
@@ -396,11 +398,14 @@ byId("topup-form").addEventListener("submit", async (event) => {
   setButtonBusy(button, true, "Пополняем…");
   try {
     const amount = moneyString(new FormData(form).get("amount"));
+    if (!topupRetry || topupRetry.amount !== amount) {
+      topupRetry = { amount, key: makeKey("topup") };
+    }
     const result = await request("/wallets/me/topup", {
       method: "POST",
-      headers: { "Idempotency-Key": makeKey("topup") },
-      body: JSON.stringify({ amount, idempotency_key: makeKey("topup") })
+      body: JSON.stringify({ amount, idempotency_key: topupRetry.key })
     });
+    topupRetry = null;
     form.reset();
     await Promise.all([loadWallet(), loadTransactions()]);
     showMessage("wallet-message", "Виртуальный баланс пополнен на " + rubles(result.transaction.amount) + ".", "success");
