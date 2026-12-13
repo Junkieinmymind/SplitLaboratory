@@ -53,6 +53,7 @@ jobs:
           docker build --tag splitlab:test .
           docker volume create splitlab-smoke-data
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --env AUTH_JWT_SECRET=splitlab-docker-smoke-secret-not-for-production-1234567890 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
           health=""
@@ -69,6 +70,7 @@ jobs:
           docker stop splitlab-smoke
           docker rm splitlab-smoke
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --env AUTH_JWT_SECRET=splitlab-docker-smoke-secret-not-for-production-1234567890 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
           health=""
