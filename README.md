@@ -76,7 +76,7 @@ uv run --locked python scripts/evaluate_demo_data.py
 
 `data/demo_cases.csv` содержит 50 frozen synthetic regression cases с независимыми expected labels; `data/demo_cases_boundary.csv` добавляет девять граничных сценариев. Генератор создаёт только новые входные данные в `data/demo_cases.generated.csv` и не переписывает benchmark labels. Evaluator сравнивает оба frozen набора с фактическим результатом Risk Engine. Метрика означает только соответствие утверждённым учебным правилам, а не predictive accuracy или fairness.
 
-Для проверки запущенного Docker-контейнера CI выполняет black-box smoke: health, каталог, assessment, четыре платежа, метрики и сохранность SQLite volume после перезапуска.
+Для проверки запущенного Docker-контейнера CI выполняет black-box smoke: health, legacy assessment/simulation, authenticated BNPL v1 (register/login, wallet top-up, underwriting, order, четыре installments, repayment, payments и ledger), а затем перезапускает контейнер с тем же SQLite volume и проверяет сохранность данных и idempotency.
 
 ## Makefile
 
