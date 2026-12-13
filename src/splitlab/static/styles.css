@@ -115,7 +115,7 @@ code { background:rgba(30,60,37,.07); padding:2px 4px; border-radius:4px; }
 .metric-row b { text-align:right; font-weight:780; }
 .explanation { margin:15px 0 0; background:#f2f6ef; padding:13px; border-radius:10px; color:#53634e; font-size:11px; line-height:1.65; }
 .plan-title { font-size:16px; margin:20px 0 5px; }
-.payments-grid { display:grid; grid-template-columns:1fr 1fr; gap:17px; align-items:start; }
+.payments-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; align-items:start; }
 .data-card { min-width:0; }
 .card-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; padding-bottom:13px; border-bottom:1px solid var(--line); }
 .card-heading h3 { margin:0; font-size:17px; }
