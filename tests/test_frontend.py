@@ -15,6 +15,7 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
     assert 'id="login-form"' in page.text
     assert 'id="register-form"' in page.text
     assert 'id="workspace"' in page.text
+    assert '<a href="#catalog" class="auth-only" hidden>Каталог</a>' in page.text
     assert 'id="catalog"' in page.text
     assert 'id="payments"' in page.text
     assert script.status_code == 200
