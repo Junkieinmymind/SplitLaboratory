@@ -95,7 +95,8 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#23](https://github.com/Junkieinmymind/SplitLaboratory/pull/23) | `feature/SL-04-reminder-persistence` → `main` | **Merged 12.12.2026** (`76a296b4341e488e675b24c073773730ea339a96`) | Модель `Reminder`, уникальный ключ, owner/facts revalidation и идемпотентное сохранение pending drafts; public routes не добавлены |
 | [#21](https://github.com/Junkieinmymind/SplitLaboratory/pull/21) | `feature/SL-02-wallet-ledger-foundation` → `main` | **Merged 12.12.2026** (`3629646ee244c6de5f13c34b6fbd687526b83369`) | Доменные модели wallets/ledger/orders/plans/installments/payments и транзакционные сервисы |
 | [#25](https://github.com/Junkieinmymind/SplitLaboratory/pull/25) | `feature/SL-auth-api` → `main` | **Merged 12.12.2026** (`1d0ddddab6c56c06601da811dd91e2effb6c3677`) | C1 Auth: Argon2, JWT, role checks, admin seed, audit log, registration/login/me/admin endpoints |
-| [#27](https://github.com/Junkieinmymind/SplitLaboratory/pull/27) | `feature/SL-bnpl-api-v1` → `main` | Open; branch CI passed (78 tests), awaiting PR-CI | Authenticated BNPL API v1, C2 consent, C5 gate, minor-unit Risk Engine and read-only admin rules; UI remains on legacy routes |
+| [#27](https://github.com/Junkieinmymind/SplitLaboratory/pull/27) | `feature/SL-bnpl-api-v1` → `main` | **Merged 13.12.2026** (`51eb70d2d3d0826837a2465f74d3086ccda107fd`) | Authenticated BNPL API v1, C2 consent, C5 gate, minor-unit Risk Engine and read-only admin rules |
+| [#28](https://github.com/Junkieinmymind/SplitLaboratory/pull/28) | `feature/SL-05-frontend-wallet-ui` → `main` | Open; push CI passed through earlier head, final-head checks running | Authenticated static UI: auth, wallet, catalog, application, order history, installments, ledger and reminder reads |
 
 `feature/agent-shared-memory` остаётся общей интеграционной веткой команды. PR #18 был объединён в audit-ветку PR #15, PR #15 — в `feature/agent-shared-memory`, а затем сама интеграционная ветка вошла в `main` через PR #12 → #10 → #8 → #1 05.12.2026. Исходные PR участников #16/#17 оставлены открытыми, чтобы сохранить историю и авторство; их дублирующие QA/Risk-изменения уже покрыты консолидированным кодом в `main`.
 
@@ -118,7 +119,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @Ksenia-chop | Backend implementation integrated through PR #21/#25/#27; remaining work is frontend flow and full HTTP/browser E2E |
 | [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Open; исполняемая реализация консолидирована в feature через PR #15/#18; авторский PR #17 открыт |
 | [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; core/persistence/read API in main via #20/#23/#27; remaining is generation trigger/UI and an explicit decision on reminder scheduling/delivery |
-| [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open |
+| [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | Open; UI implementation in PR #28, browser E2E and review/merge remain |
 | [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @kraxmal123097 | Open; smoke/Docker checks консолидированы в feature через PR #15/#18; авторский PR #16 открыт |
 | [#11](https://github.com/Junkieinmymind/SplitLaboratory/issues/11) | Общая файловая память и onboarding AI | Product Owner | **Closed 05.12.2026**; PR #12 включён в `main` |
 
@@ -161,7 +162,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - Решения C1 (минимальная авторизация), C2 (opt-in для синтетического профиля), C5 (отдельный gate активной просрочки) и C7 (Python 3.12/runtime dependency policy) приняты как целевые.
 - C6 runtime-редактирование риск-параметров администратором отклонено; admin имеет только read-only просмотр конфигурации.
 - Отложены: пеня 10%, автосписание/виртуальное время, миграция на React/Vite и удаление legacy API.
-- C1 Auth реализован в main через PR #25. PR #27 merged C2 opt-in, C5 active-overdue gate и protected BNPL API v1 into main. C6 риск-конфигурация остаётся read-only через GET `/api/v1/admin/risk-rules`. Пени, автосписание, виртуальное время и миграция на React/Vite отложены.
+- C1 Auth реализован в main через PR #25. PR #27 merged C2 opt-in, C5 active-overdue gate и protected BNPL API v1 into main; PR #28 contains UI integration but is not merged. C6 риск-конфигурация остаётся read-only через GET `/api/v1/admin/risk-rules`. Пени, автосписание, виртуальное время и миграция на React/Vite отложены.
 - Административный Issue #13 закрыт 04.12.2026; отдельные голосования не нужны. Технические задачи остаются в Issues #2–#6, а Issues #7/#9/#11 отслеживают изменения в открытых PR #8/#10/#12.
 
 ## 11. Аудит и исправления 03–05.12.2026
