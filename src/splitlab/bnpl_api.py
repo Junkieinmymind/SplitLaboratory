@@ -150,7 +150,18 @@ async def _application_payload(application: UnderwritingApplication) -> dict[str
                 "status": decision.decision,
                 "limit": format_money(decision.limit_minor),
                 "history_kind": decision.history_kind,
-                "reason_codes": decision.reasons,
+                "reasons": [
+                    {
+                        "code": item["code"],
+                        "params": {
+                            ("price" if key == "price_minor" else "limit"): format_money(value)
+                            if key in {"price_minor", "limit_minor"}
+                            else value
+                            for key, value in item.get("params", {}).items()
+                        },
+                    }
+                    for item in decision.reasons
+                ],
                 "explanation": decision.explanation,
                 "explanation_source": decision.explanation_source,
                 "engine_version": decision.engine_version,
@@ -415,6 +426,9 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 and changes["category"] not in CATALOG_CATEGORIES
             ):
                 raise _error(422, "VALIDATION_ERROR", "Unknown product category")
+            if changes.get("price") is not None:
+                if parse_money(changes["price"]) <= 0:
+                    raise _error(422, "VALIDATION_ERROR", "Product price must be positive")
             for key, value in changes.items():
                 if key == "version":
                     continue
