@@ -266,3 +266,98 @@ def test_public_environment_refuses_to_start_without_a_strong_secret(
     )
     with pytest.raises(RuntimeError, match="AUTH_JWT_SECRET"):
         create_app(tmp_path / "production-no-secret.sqlite3")
+
+
+
+def test_synthetic_profile_requires_opt_in_and_can_be_revoked(tmp_path) -> None:
+    database_path = tmp_path / "auth-profile-consent.sqlite3"
+    with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as client:
+        registered = client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "profile_owner",
+                "password": "correct horse battery staple",
+            },
+        )
+        assert registered.status_code == 201
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "profile_owner",
+                "password": "correct horse battery staple",
+            },
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        without_consent = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={
+                "version": 1,
+                "profile": {
+                    "income": "90000.00",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+            },
+        )
+        assert without_consent.status_code == 422
+        assert without_consent.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        granted = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={
+                "version": 1,
+                "profile_storage_consent": True,
+                "profile": {
+                    "income": "90000.00",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+            },
+        )
+        assert granted.status_code == 200
+        assert granted.json()["version"] == 2
+
+        with sqlite3.connect(database_path) as connection:
+            saved = connection.execute(
+                """
+                SELECT monthly_income_minor, monthly_expenses_minor,
+                       monthly_obligations_minor
+                FROM demo_profiles
+                WHERE user_id = ?
+                """,
+                (registered.json()["user_id"],),
+            ).fetchone()
+        assert saved == (9_000_000, 3_500_000, 1_000_000)
+
+        revoked = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={"version": 2, "profile_storage_consent": False},
+        )
+        assert revoked.status_code == 200
+        assert revoked.json()["version"] == 3
+
+        with sqlite3.connect(database_path) as connection:
+            profile_count = connection.execute(
+                "SELECT COUNT(*) FROM demo_profiles WHERE user_id = ?",
+                (registered.json()["user_id"],),
+            ).fetchone()[0]
+            actions = connection.execute(
+                """
+                SELECT action, details
+                FROM audit_log
+                WHERE entity_id = ?
+                ORDER BY created_at
+                """,
+                (registered.json()["user_id"],),
+            ).fetchall()
+        assert profile_count == 0
+        assert [row[0] for row in actions] == [
+            "profile.consent.granted",
+            "profile.consent.revoked",
+        ]
+        # Audit metadata records consent changes, never the profile values.
+        assert all("9000000" not in row[1] for row in actions)
