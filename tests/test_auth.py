@@ -30,6 +30,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             },
         )
         assert registered.status_code == 201
+        assert registered.headers.get("X-Request-ID")
         created = registered.json()
         assert created["username"] == "demo_user"
         assert created["role"] == "user"
@@ -55,7 +56,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             },
         )
         assert duplicate.status_code == 409
-        assert duplicate.json()["detail"] == "username_exists"
+        assert duplicate.json()["error"]["code"] == "USERNAME_EXISTS"
 
         too_short = client.post(
             "/api/v1/auth/register",
@@ -96,7 +97,7 @@ def test_register_login_me_and_versioned_profile_update(tmp_path) -> None:
             json={"version": 1, "display_name": "Stale Write"},
         )
         assert stale_update.status_code == 409
-        assert stale_update.json()["detail"] == "VERSION_CONFLICT"
+        assert stale_update.json()["error"]["code"] == "VERSION_CONFLICT"
 
         wrong_password = client.post(
             "/api/v1/auth/login",
@@ -184,6 +185,18 @@ def test_admin_can_list_and_disable_users_with_audit_and_token_revocation(
         forbidden = client.get("/api/v1/admin/users", headers=target_headers)
         assert forbidden.status_code == 403
 
+        ordinary_risk_rules = client.get(
+            "/api/v1/admin/risk-rules",
+            headers=target_headers,
+        )
+        assert ordinary_risk_rules.status_code == 403
+
+        risk_rules = client.get("/api/v1/admin/risk-rules", headers=admin_headers)
+        assert risk_rules.status_code == 200
+        assert risk_rules.json()["risk_rules"]["maximum_limit"] == "30000.00"
+        assert risk_rules.json()["risk_rules"]["minimum_limit"] == "1000.00"
+        assert risk_rules.json()["risk_rules"]["rounding_step"] == "100.00"
+
         listing = client.get(
             "/api/v1/admin/users?page=1&page_size=10",
             headers=admin_headers,
@@ -220,7 +233,7 @@ def test_admin_can_list_and_disable_users_with_audit_and_token_revocation(
             json={"is_active": False, "version": 1},
         )
         assert self_disable.status_code == 409
-        assert self_disable.json()["detail"] == "cannot_disable_self"
+        assert self_disable.json()["error"]["code"] == "CANNOT_DISABLE_SELF"
 
     with sqlite3.connect(database_path) as connection:
         audit = connection.execute(
@@ -247,7 +260,7 @@ def test_auth_endpoints_are_disabled_without_a_configured_secret(tmp_path) -> No
             },
         )
         assert response.status_code == 503
-        assert response.json()["detail"] == "auth_not_configured"
+        assert response.json()["error"]["code"] == "AUTH_NOT_CONFIGURED"
 
 
 def test_public_environment_refuses_to_start_without_a_strong_secret(
@@ -265,3 +278,98 @@ def test_public_environment_refuses_to_start_without_a_strong_secret(
     )
     with pytest.raises(RuntimeError, match="AUTH_JWT_SECRET"):
         create_app(tmp_path / "production-no-secret.sqlite3")
+
+
+
+def test_synthetic_profile_requires_opt_in_and_can_be_revoked(tmp_path) -> None:
+    database_path = tmp_path / "auth-profile-consent.sqlite3"
+    with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as client:
+        registered = client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "profile_owner",
+                "password": "correct horse battery staple",
+            },
+        )
+        assert registered.status_code == 201
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "profile_owner",
+                "password": "correct horse battery staple",
+            },
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        without_consent = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={
+                "version": 1,
+                "profile": {
+                    "income": "90000.00",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+            },
+        )
+        assert without_consent.status_code == 422
+        assert without_consent.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        granted = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={
+                "version": 1,
+                "profile_storage_consent": True,
+                "profile": {
+                    "income": "90000.50",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+            },
+        )
+        assert granted.status_code == 200
+        assert granted.json()["version"] == 2
+
+        with sqlite3.connect(database_path) as connection:
+            saved = connection.execute(
+                """
+                SELECT monthly_income_minor, monthly_expenses_minor,
+                       monthly_obligations_minor
+                FROM demo_profiles
+                WHERE user_id = ?
+                """,
+                (registered.json()["user_id"],),
+            ).fetchone()
+        assert saved == (9_000_050, 3_500_000, 1_000_000)
+
+        revoked = client.patch(
+            "/api/v1/users/me",
+            headers=headers,
+            json={"version": 2, "profile_storage_consent": False},
+        )
+        assert revoked.status_code == 200
+        assert revoked.json()["version"] == 3
+
+        with sqlite3.connect(database_path) as connection:
+            profile_count = connection.execute(
+                "SELECT COUNT(*) FROM demo_profiles WHERE user_id = ?",
+                (registered.json()["user_id"],),
+            ).fetchone()[0]
+            actions = connection.execute(
+                """
+                SELECT action, details
+                FROM audit_log
+                WHERE entity_id = ?
+                ORDER BY created_at
+                """,
+                (registered.json()["user_id"],),
+            ).fetchall()
+        assert profile_count == 0
+        assert [row[0] for row in actions] == [
+            "profile.consent.granted",
+            "profile.consent.revoked",
+        ]
+        # Audit metadata records consent changes, never the profile values.
+        assert all("9000000" not in row[1] for row in actions)

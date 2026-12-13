@@ -15,7 +15,8 @@ from tortoise.transactions import in_transaction
 
 from pwdlib import PasswordHash
 
-from splitlab.models import AuditLog, User, Wallet
+from splitlab.models import AuditLog, DemoProfile, User, Wallet
+from splitlab.money import parse_money
 from splitlab.schemas import (
     AuthLoginRequest,
     AuthRegisterRequest,
@@ -225,7 +226,68 @@ def create_auth_router(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="VERSION_CONFLICT",
                 )
-            user.display_name = payload.display_name
+            if "display_name" in payload.model_fields_set:
+                user.display_name = payload.display_name
+
+            if payload.profile_storage_consent is True:
+                assert payload.profile is not None
+                profile_values = {
+                    "income_minor": parse_money(payload.profile.income),
+                    "expenses_minor": parse_money(payload.profile.monthly_expenses),
+                    "obligations_minor": parse_money(payload.profile.existing_obligations),
+                }
+
+                profile = (
+                    await DemoProfile.filter(user_id=user.user_id)
+                    .using_db(connection)
+                    .first()
+                )
+                now = datetime.now(UTC)
+                if profile is None:
+                    await DemoProfile.create(
+                        profile_id=str(uuid4()),
+                        user_id=user.user_id,
+                        monthly_income_minor=profile_values["income_minor"],
+                        monthly_expenses_minor=profile_values["expenses_minor"],
+                        monthly_obligations_minor=profile_values["obligations_minor"],
+                        consent_granted_at=now,
+                        using_db=connection,
+                    )
+                else:
+                    profile.monthly_income_minor = profile_values["income_minor"]
+                    profile.monthly_expenses_minor = profile_values["expenses_minor"]
+                    profile.monthly_obligations_minor = profile_values["obligations_minor"]
+                    profile.consent_granted_at = now
+                    profile.version += 1
+                    profile.updated_at = now
+                    await profile.save(using_db=connection)
+                await AuditLog.create(
+                    audit_id=str(uuid4()),
+                    actor_id=user.user_id,
+                    action="profile.consent.granted",
+                    entity_type="demo_profile",
+                    entity_id=user.user_id,
+                    details={"profile_storage_consent": True},
+                    using_db=connection,
+                )
+            elif payload.profile_storage_consent is False:
+                profile = (
+                    await DemoProfile.filter(user_id=user.user_id)
+                    .using_db(connection)
+                    .first()
+                )
+                if profile is not None:
+                    await profile.delete(using_db=connection)
+                    await AuditLog.create(
+                        audit_id=str(uuid4()),
+                        actor_id=user.user_id,
+                        action="profile.consent.revoked",
+                        entity_type="demo_profile",
+                        entity_id=user.user_id,
+                        details={"profile_storage_consent": False, "profile_deleted": True},
+                        using_db=connection,
+                    )
+
             user.version += 1
             user.updated_at = datetime.now(UTC)
             await user.save(
