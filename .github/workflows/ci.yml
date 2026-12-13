@@ -50,6 +50,8 @@ jobs:
           docker build --tag splitlab:test .
           docker volume create splitlab-smoke-data
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --env AUTH_JWT_SECRET="splitlab-ci-only-signing-key-not-for-production-2026-12-13" \
+            --env WALLET_MAX_TOPUP_MINOR=10000000 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
           health=""
@@ -66,6 +68,8 @@ jobs:
           docker stop splitlab-smoke
           docker rm splitlab-smoke
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
+            --env AUTH_JWT_SECRET="splitlab-ci-only-signing-key-not-for-production-2026-12-13" \
+            --env WALLET_MAX_TOPUP_MINOR=10000000 \
             --mount type=volume,source=splitlab-smoke-data,target=/app/.splitlab \
             splitlab:test
           health=""
