@@ -11,15 +11,7 @@ from splitlab.api import create_app
 AUTH_SECRET = "test-only-auth-secret-that-is-long-enough-1234567890"
 
 
-def _register_and_login(client: TestClient, username: str) -> dict[str, str]:
-    response = client.post(
-        "/api/v1/auth/register",
-        json={
-            "username": username,
-            "password": "correct horse battery staple",
-        },
-    )
-    assert response.status_code == 201, response.text
+def _login(client: TestClient, username: str) -> dict[str, str]:
     login = client.post(
         "/api/v1/auth/login",
         json={
@@ -29,6 +21,18 @@ def _register_and_login(client: TestClient, username: str) -> dict[str, str]:
     )
     assert login.status_code == 200, login.text
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+def _register_and_login(client: TestClient, username: str) -> dict[str, str]:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": username,
+            "password": "correct horse battery staple",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return _login(client, username)
 
 
 def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
@@ -252,3 +256,101 @@ def test_application_reasons_expose_money_strings_not_internal_minor_units(tmp_p
         assert reason["params"]["limit"] == "10100.00"
         assert "price_minor" not in reason["params"]
         assert "limit_minor" not in reason["params"]
+
+
+
+def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path) -> None:
+    database_path = tmp_path / "bnpl-restart.sqlite3"
+    payment_key = "restart-payment-idempotency"
+    topup_key = "restart-topup-idempotency"
+
+    with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "restart_owner")
+
+        topup = client.post(
+            "/api/v1/wallets/me/topup",
+            headers=headers,
+            json={"amount": "8000.00", "idempotency_key": topup_key},
+        )
+        assert topup.status_code == 201, topup.text
+        assert topup.json()["balance"] == "8000.00"
+
+        application = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": {
+                    "income": "90000.00",
+                    "monthly_expenses": "35000.00",
+                    "existing_obligations": "10000.00",
+                },
+                "profile_storage_consent": False,
+                "first_due_date": "2026-12-20",
+            },
+        )
+        assert application.status_code == 201, application.text
+        result = application.json()
+        assert result["decision"]["status"] == "approved"
+        installments = result["order"]["payment_plan"]["installments"]
+        assert len(installments) == 4
+        installment_id = installments[0]["installment_id"]
+
+        payment = client.post(
+            f"/api/v1/installments/{installment_id}/pay",
+            headers={**headers, "Idempotency-Key": payment_key},
+        )
+        assert payment.status_code == 200, payment.text
+        assert payment.json()["wallet_balance"] == "6000.00"
+
+    # A new FastAPI lifespan and ORM connection must read the persisted state.
+    with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as restarted:
+        headers = _login(restarted, "restart_owner")
+
+        wallet = restarted.get("/api/v1/wallets/me", headers=headers)
+        assert wallet.status_code == 200
+        assert wallet.json()["balance"] == "6000.00"
+
+        repeated_topup = restarted.post(
+            "/api/v1/wallets/me/topup",
+            headers=headers,
+            json={"amount": "8000.00", "idempotency_key": topup_key},
+        )
+        assert repeated_topup.status_code == 200, repeated_topup.text
+        assert repeated_topup.json()["already_processed"] is True
+        assert repeated_topup.json()["balance"] == "6000.00"
+
+        orders = restarted.get("/api/v1/orders", headers=headers)
+        assert orders.status_code == 200
+        assert orders.json()["total"] == 1
+
+        installments = restarted.get("/api/v1/installments", headers=headers)
+        assert installments.status_code == 200
+        assert installments.json()["total"] == 4
+        statuses = [item["status"] for item in installments.json()["items"]]
+        assert statuses.count("paid") == 1
+        assert statuses.count("pending") == 3
+
+        payments = restarted.get("/api/v1/payments", headers=headers)
+        assert payments.status_code == 200
+        assert payments.json()["total"] == 1
+
+        ledger = restarted.get("/api/v1/wallets/me/transactions", headers=headers)
+        assert ledger.status_code == 200
+        assert ledger.json()["total"] == 2
+        ledger_total = sum(
+            int(item["amount"].replace(".", "")) for item in ledger.json()["items"]
+        )
+        assert ledger_total == 600000
+
+        repeated_payment = restarted.post(
+            f"/api/v1/installments/{installments.json()['items'][0]['installment_id']}/pay",
+            headers={**headers, "Idempotency-Key": payment_key},
+        )
+        assert repeated_payment.status_code == 200, repeated_payment.text
+        assert repeated_payment.json()["already_processed"] is True
+        assert repeated_payment.json()["wallet_balance"] == "6000.00"
+
+        reminders = restarted.get("/api/v1/reminders", headers=headers)
+        assert reminders.status_code == 200
+        assert reminders.json()["total"] == 0
