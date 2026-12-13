@@ -21,7 +21,7 @@ from splitlab.models import (
     User,
 )
 
-ENGINE_VERSION = "splitlab-risk-v1"
+ENGINE_VERSION = "splitlab-risk-minor-v1"
 RULESET_VERSION = 1
 RISK_CONFIG_SNAPSHOT = {
     "affordability_share": "0.30",
@@ -162,7 +162,7 @@ async def create_application_bundle(
                 "code": reason_code,
                 "params": {
                     "price_minor": price_minor,
-                    "limit_minor": int(risk_decision["approved_limit"]) * 100,
+                    "limit_minor": int(risk_decision["approved_limit_minor"]),
                 },
             }
         ]
@@ -171,7 +171,7 @@ async def create_application_bundle(
             application_id=application_id,
             user_id=user_id,
             decision="approved" if approved else "rejected",
-            limit_minor=int(risk_decision["approved_limit"]) * 100,
+            limit_minor=int(risk_decision["approved_limit_minor"]),
             price_minor=price_minor,
             history_kind=stored_history,
             reasons=reasons,
