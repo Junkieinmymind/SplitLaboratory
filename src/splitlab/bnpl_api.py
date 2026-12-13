@@ -1,0 +1,851 @@
+"""Authenticated REST v1 routes for the SplitLab educational BNPL domain."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from tortoise.exceptions import IntegrityError
+from tortoise.transactions import in_transaction
+
+from splitlab.agents import run_assessment
+from splitlab.bnpl import (
+    BNPLServiceError,
+    DomainConflict,
+    InsufficientFunds,
+    ResourceNotFound,
+    get_payment_plan_for_user,
+    get_wallet,
+    list_wallet_transactions,
+    pay_installment,
+    top_up_wallet,
+)
+from splitlab.config import settings
+from splitlab.money import (
+    MoneyFormatError,
+    UnsupportedRiskPrecision,
+    format_money,
+    parse_money,
+    to_whole_rubles,
+)
+from splitlab.models import (
+    AuditLog,
+    DemoProfile,
+    Installment,
+    Order,
+    Payment,
+    PaymentPlan,
+    Product,
+    Reminder,
+    UnderwritingApplication,
+    UnderwritingDecision,
+    User,
+    Wallet,
+)
+from splitlab.reminders import InstallmentFacts, generate_reminder, persist_reminder
+from splitlab.schemas import (
+    ProductCreateRequest,
+    ProductResponse,
+    ProductUpdateRequest,
+    UnderwritingApplicationRequest,
+    WalletTopUpRequest,
+)
+from splitlab.underwriting import (
+    ENGINE_VERSION,
+    RULESET_VERSION,
+    RISK_CONFIG_SNAPSHOT,
+    create_application_bundle,
+    get_active_overdue,
+    get_history_kind,
+)
+
+DEMO_NOTICE = (
+    "Это учебная симуляция. Баланс и операции виртуальные; реальные деньги "
+    "не переводятся и не списываются."
+)
+CATALOG_CATEGORIES = {"Электроника", "Аксессуары", "Обучение"}
+
+
+def _error(status_code: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status_code, detail=code)
+
+
+def _product_payload(product: Product) -> dict[str, Any]:
+    return {
+        "product_id": product.product_id,
+        "name": product.name,
+        "description": product.description,
+        "category": product.category,
+        "price": format_money(product.price_minor),
+        "is_active": product.is_active,
+        "version": product.version,
+    }
+
+
+def _installment_payload(item: Installment) -> dict[str, Any]:
+    return {
+        "installment_id": item.installment_id,
+        "sequence_no": item.sequence_no,
+        "amount": format_money(item.amount_minor),
+        "due_date": item.due_date.isoformat(),
+        "status": item.status,
+        "paid_at": item.paid_at,
+        "late_fee": format_money(item.late_fee_minor),
+        "version": item.version,
+    }
+
+
+async def _order_payload(order: Order) -> dict[str, Any]:
+    product = await Product.filter(product_id=order.product_id).first()
+    plan = await PaymentPlan.filter(order_id=order.order_id).first()
+    installments = (
+        await Installment.filter(plan_id=plan.plan_id).order_by("sequence_no")
+        if plan is not None
+        else []
+    )
+    return {
+        "order_id": order.order_id,
+        "application_id": order.application_id,
+        "product": _product_payload(product) if product is not None else None,
+        "total": format_money(order.total_minor),
+        "status": order.status,
+        "created_at": order.created_at,
+        "version": order.version,
+        "payment_plan": (
+            {
+                "plan_id": plan.plan_id,
+                "payments_count": plan.payments_count,
+                "interval_days": plan.interval_days,
+                "first_due_date": plan.first_due_date.isoformat(),
+                "status": plan.status,
+                "installments": [_installment_payload(x) for x in installments],
+            }
+            if plan is not None
+            else None
+        ),
+    }
+
+
+async def _application_payload(application: UnderwritingApplication) -> dict[str, Any]:
+    decision = await UnderwritingDecision.filter(
+        application_id=application.application_id
+    ).first()
+    order = await Order.filter(application_id=application.application_id).first()
+    return {
+        "application": {
+            "application_id": application.application_id,
+            "product_id": application.product_id,
+            "price": format_money(application.price_minor),
+            "status": application.status,
+            "created_at": application.created_at,
+            "version": application.version,
+        },
+        "decision": (
+            {
+                "decision_id": decision.decision_id,
+                "status": decision.decision,
+                "limit": format_money(decision.limit_minor),
+                "history_kind": decision.history_kind,
+                "reason_codes": decision.reasons,
+                "explanation": decision.explanation,
+                "explanation_source": decision.explanation_source,
+                "engine_version": decision.engine_version,
+                "ruleset_version": decision.ruleset_version,
+                "created_at": decision.created_at,
+            }
+            if decision is not None
+            else None
+        ),
+        "order": await _order_payload(order) if order is not None else None,
+    }
+
+
+def _profile_minor(profile: Any) -> dict[str, int]:
+    try:
+        values = {
+            "income_minor": parse_money(profile.income),
+            "expenses_minor": parse_money(profile.monthly_expenses),
+            "obligations_minor": parse_money(profile.existing_obligations),
+        }
+        for key, value in values.items():
+            to_whole_rubles(value, field_name=key)
+        return values
+    except MoneyFormatError as exc:
+        raise _error(422, "VALIDATION_ERROR", str(exc)) from exc
+    except UnsupportedRiskPrecision as exc:
+        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
+
+
+async def _resolve_profile(
+    user_id: str,
+    supplied_profile: Any | None,
+) -> tuple[dict[str, int], dict[str, int] | None]:
+    """Return profile values in kopecks and separately the opt-in write payload."""
+    if supplied_profile is not None:
+        return _profile_minor(supplied_profile), None
+    stored = await DemoProfile.filter(user_id=user_id).first()
+    if stored is None:
+        raise _error(
+            422,
+            "PROFILE_REQUIRED",
+            "Передайте синтетический профиль или отдельно сохраните его с opt-in.",
+        )
+    profile = {
+        "income_minor": stored.monthly_income_minor,
+        "expenses_minor": stored.monthly_expenses_minor,
+        "obligations_minor": stored.monthly_obligations_minor,
+    }
+    try:
+        for key, value in profile.items():
+            to_whole_rubles(value, field_name=key)
+    except UnsupportedRiskPrecision as exc:
+        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
+    return profile, None
+
+
+def _risk_inputs(profile: dict[str, int]) -> dict[str, int]:
+    try:
+        return {
+            "income": to_whole_rubles(profile["income_minor"], field_name="income"),
+            "monthly_expenses": to_whole_rubles(
+                profile["expenses_minor"], field_name="monthly_expenses"
+            ),
+            "existing_obligations": to_whole_rubles(
+                profile["obligations_minor"], field_name="existing_obligations"
+            ),
+        }
+    except (MoneyFormatError, UnsupportedRiskPrecision) as exc:
+        raise _error(422, "AMOUNT_PRECISION_UNSUPPORTED", str(exc)) from exc
+
+
+def create_bnpl_router(current_user_dependency, admin_dependency):
+    """Build the v1 domain router using the same DB-backed C1 identity as Auth."""
+    router = APIRouter(prefix="/api/v1", tags=["BNPL"])
+
+    @router.get("/wallets/me")
+    async def wallet_me(user: User = Depends(current_user_dependency)):
+        try:
+            wallet = await get_wallet(user.user_id)
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        return {
+            **wallet,
+            "balance": format_money(wallet["balance_minor"]),
+            "notice": DEMO_NOTICE,
+        }
+
+    @router.get("/wallets/me/transactions")
+    async def wallet_transactions(
+        kind: str | None = None,
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        try:
+            wallet = await Wallet.filter(user_id=user.user_id).first()
+            if wallet is None:
+                raise ResourceNotFound()
+            query = WalletTransaction.filter(wallet_id=wallet.wallet_id)
+            if kind is not None:
+                query = query.filter(kind=kind)
+            total = await query.count()
+            items = await (
+                query.order_by("-created_at")
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        return {
+            "items": [
+                {
+                    "tx_id": item.tx_id,
+                    "kind": item.kind,
+                    "amount": format_money(item.amount_minor),
+                    "related_type": item.related_type,
+                    "related_id": item.related_id,
+                    "created_at": item.created_at,
+                }
+                for item in items
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.post("/wallets/me/topup", status_code=201)
+    async def wallet_topup(
+        payload: WalletTopUpRequest,
+        user: User = Depends(current_user_dependency),
+    ):
+        amount_minor = parse_money(payload.amount)
+        try:
+            result = await top_up_wallet(
+                user.user_id,
+                amount_minor,
+                payload.idempotency_key,
+                max_amount_minor=settings.wallet_max_topup_minor,
+            )
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        except DomainConflict as exc:
+            raise _error(409, exc.code, str(exc)) from exc
+        except BNPLServiceError as exc:
+            raise _error(exc.status_code, exc.code, str(exc)) from exc
+        return {
+            "wallet_id": result["wallet_id"],
+            "balance": format_money(result["balance_minor"]),
+            "version": result["version"],
+            "transaction": {
+                "tx_id": result["transaction"]["tx_id"],
+                "kind": result["transaction"]["kind"],
+                "amount": format_money(result["transaction"]["amount_minor"]),
+                "created_at": result["transaction"]["created_at"],
+            },
+            "already_processed": result["already_processed"],
+            "notice": DEMO_NOTICE,
+        }
+
+    @router.get("/products", response_model=None)
+    async def products(
+        category: str | None = None,
+        price_min: str | None = None,
+        price_max: str | None = None,
+        q: str | None = None,
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = Product.filter(is_active=True)
+        if category:
+            query = query.filter(category=category)
+        if q:
+            from tortoise.expressions import Q
+
+            query = query.filter(Q(name__icontains=q) | Q(description__icontains=q))
+        if price_min is not None:
+            query = query.filter(price_minor__gte=parse_money(price_min))
+        if price_max is not None:
+            query = query.filter(price_minor__lte=parse_money(price_max))
+        total = await query.count()
+        items = await (
+            query.order_by("category", "name")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [_product_payload(item) for item in items],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/products/{product_id}", response_model=ProductResponse)
+    async def product_detail(
+        product_id: str,
+        user: User = Depends(current_user_dependency),
+    ):
+        product = await Product.filter(product_id=product_id, is_active=True).first()
+        if product is None:
+            raise _error(404, "NOT_FOUND", "Product not found")
+        return _product_payload(product)
+
+    @router.post("/admin/products", status_code=201, response_model=ProductResponse)
+    async def admin_create_product(
+        payload: ProductCreateRequest,
+        actor: User = Depends(admin_dependency),
+    ):
+        if payload.category not in CATALOG_CATEGORIES:
+            raise _error(422, "VALIDATION_ERROR", "Unknown product category")
+        price_minor = parse_money(payload.price)
+        if price_minor <= 0:
+            raise _error(422, "VALIDATION_ERROR", "Product price must be positive")
+        try:
+            async with in_transaction() as connection:
+                product = await Product.create(
+                    product_id=payload.product_id,
+                    name=payload.name.strip(),
+                    description=payload.description,
+                    category=payload.category,
+                    price_minor=price_minor,
+                    is_active=payload.is_active,
+                    using_db=connection,
+                )
+                await AuditLog.create(
+                    audit_id=str(uuid4()),
+                    actor_id=actor.user_id,
+                    action="product.create",
+                    entity_type="product",
+                    entity_id=product.product_id,
+                    details={"category": product.category, "price_minor": price_minor},
+                    using_db=connection,
+                )
+        except IntegrityError as exc:
+            raise _error(409, "PRODUCT_EXISTS", "Product ID already exists") from exc
+        return _product_payload(product)
+
+    @router.patch("/admin/products/{product_id}", response_model=ProductResponse)
+    async def admin_update_product(
+        product_id: str,
+        payload: ProductUpdateRequest,
+        actor: User = Depends(admin_dependency),
+    ):
+        changes = payload.model_dump(exclude_unset=True)
+        async with in_transaction() as connection:
+            product = (
+                await Product.filter(product_id=product_id)
+                .using_db(connection)
+                .select_for_update()
+                .first()
+            )
+            if product is None:
+                raise _error(404, "NOT_FOUND", "Product not found")
+            if payload.version != product.version:
+                raise _error(409, "VERSION_CONFLICT", "Product version is stale")
+            old = {
+                "name": product.name,
+                "category": product.category,
+                "price_minor": product.price_minor,
+                "is_active": product.is_active,
+            }
+            if "category" in changes and changes["category"] not in CATALOG_CATEGORIES:
+                raise _error(422, "VALIDATION_ERROR", "Unknown product category")
+            for key, value in changes.items():
+                if key == "version":
+                    continue
+                if key == "price":
+                    product.price_minor = parse_money(value)  # type: ignore[arg-type]
+                elif value is not None or key in {"description", "is_active"}:
+                    setattr(product, key, value.strip() if key == "name" else value)
+            product.version += 1
+            product.updated_at = datetime.now(UTC)
+            await product.save(using_db=connection)
+            await AuditLog.create(
+                audit_id=str(uuid4()),
+                actor_id=actor.user_id,
+                action="product.update",
+                entity_type="product",
+                entity_id=product.product_id,
+                details={
+                    "old": old,
+                    "new": {
+                        "name": product.name,
+                        "category": product.category,
+                        "price_minor": product.price_minor,
+                        "is_active": product.is_active,
+                    },
+                },
+                using_db=connection,
+            )
+        return _product_payload(product)
+
+    @router.get("/underwriting/me/limit")
+    async def underwriting_limit(
+        income: str | None = None,
+        monthly_expenses: str | None = None,
+        existing_obligations: str | None = None,
+        user: User = Depends(current_user_dependency),
+    ):
+        if income is None or monthly_expenses is None or existing_obligations is None:
+            profile, _ = await _resolve_profile(user.user_id, None)
+        else:
+            profile = _profile_minor(
+                type(
+                    "Profile",
+                    (),
+                    {
+                        "income": income,
+                        "monthly_expenses": monthly_expenses,
+                        "existing_obligations": existing_obligations,
+                    },
+                )()
+            )
+        risk_profile = _risk_inputs(profile)
+        history = await get_history_kind(user.user_id)
+        risk_history = history
+        result = await asyncio.to_thread(
+            run_assessment,
+            {
+                **risk_profile,
+                "history": risk_history,
+                "requested_amount": 1,
+            },
+        )
+        decision = result["decision"]
+        return {
+            "disposable_income": format_money(
+                max(
+                    profile["income_minor"]
+                    - profile["expenses_minor"]
+                    - profile["obligations_minor"],
+                    0,
+                )
+            ),
+            "baseline_limit": format_money(int(decision["baseline_limit"]) * 100),
+            "available_limit": format_money(int(decision["approved_limit"]) * 100),
+            "history_status": history,
+            "history_multiplier": decision["history_multiplier"],
+            "engine_version": ENGINE_VERSION,
+            "ruleset_version": RULESET_VERSION,
+            "notice": "Лимит рассчитан по учебной эвристике и не является банковским решением.",
+        }
+
+    @router.post("/underwriting/applications", status_code=201)
+    async def create_application(
+        payload: UnderwritingApplicationRequest,
+        user: User = Depends(current_user_dependency),
+    ):
+        product = await Product.filter(
+            product_id=payload.product_id, is_active=True
+        ).first()
+        if product is None:
+            raise _error(404, "NOT_FOUND", "Product not found")
+        if product.price_minor <= 0:
+            raise _error(422, "PRODUCT_INACTIVE", "Product price is invalid")
+
+        consented_profile: dict[str, int] | None = None
+        if payload.profile is not None:
+            profile = _profile_minor(payload.profile)
+            if payload.profile_storage_consent:
+                consented_profile = profile
+        else:
+            profile, _ = await _resolve_profile(user.user_id, None)
+
+        risk_profile = _risk_inputs(profile)
+        history = await get_history_kind(user.user_id)
+        price_rubles = product.price_minor // 100
+        if product.price_minor % 100:
+            raise _error(
+                422,
+                "AMOUNT_PRECISION_UNSUPPORTED",
+                "Product prices must be whole RUB until the Risk Engine minor-unit migration.",
+            )
+        risk_result = await asyncio.to_thread(
+            run_assessment,
+            {
+                **risk_profile,
+                "history": history,
+                "requested_amount": price_rubles,
+            },
+        )
+        risk_decision = risk_result["decision"]
+        first_due_date = payload.first_due_date or (
+            datetime.now(UTC).date() + timedelta(days=7)
+        )
+        if first_due_date < datetime.now(UTC).date():
+            raise _error(422, "VALIDATION_ERROR", "first_due_date cannot be in the past")
+
+        try:
+            bundle = await create_application_bundle(
+                user_id=user.user_id,
+                product_id=product.product_id,
+                price_minor=product.price_minor,
+                risk_decision=risk_decision,
+                history_kind=history,
+                explanation=risk_result["explanation"],
+                explanation_source=risk_result["explanation_mode"],
+                first_due_date=first_due_date,
+                consented_profile=consented_profile,
+            )
+        except ValueError as exc:
+            if str(exc) == "product_unavailable":
+                raise _error(422, "PRODUCT_INACTIVE", "Product is no longer available") from exc
+            raise
+        return {**bundle, "notice": DEMO_NOTICE}
+
+    @router.get("/underwriting/applications")
+    async def list_applications(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = UnderwritingApplication.filter(user_id=user.user_id)
+        total = await query.count()
+        rows = await (
+            query.order_by("-created_at")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [await _application_payload(row) for row in rows],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/underwriting/applications/{application_id}")
+    async def application_detail(
+        application_id: str,
+        user: User = Depends(current_user_dependency),
+    ):
+        application = await UnderwritingApplication.filter(
+            application_id=application_id,
+            user_id=user.user_id,
+        ).first()
+        if application is None:
+            raise _error(404, "NOT_FOUND", "Application not found")
+        return await _application_payload(application)
+
+    @router.get("/orders")
+    async def orders(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = Order.filter(user_id=user.user_id)
+        total = await query.count()
+        rows = await (
+            query.order_by("-created_at")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [await _order_payload(row) for row in rows],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/orders/{order_id}")
+    async def order_detail(
+        order_id: str,
+        user: User = Depends(current_user_dependency),
+    ):
+        order = await Order.filter(order_id=order_id, user_id=user.user_id).first()
+        if order is None:
+            raise _error(404, "NOT_FOUND", "Order not found")
+        return await _order_payload(order)
+
+    @router.get("/payment-plans")
+    async def payment_plans(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = PaymentPlan.filter(user_id=user.user_id)
+        total = await query.count()
+        rows = await (
+            query.order_by("-created_at")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [
+                await get_payment_plan_for_user(row.plan_id, user.user_id) for row in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/payment-plans/{plan_id}")
+    async def payment_plan_detail(
+        plan_id: str,
+        user: User = Depends(current_user_dependency),
+    ):
+        try:
+            plan = await get_payment_plan_for_user(plan_id, user.user_id)
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        return {
+            **plan,
+            "installments": [
+                {
+                    **item,
+                    "amount": format_money(
+                        int(item["amount_minor"])
+                    ),
+                }
+                for item in plan["installments"]
+            ],
+        }
+
+    @router.get("/installments")
+    async def installments(
+        status_filter: str | None = Query(default=None, alias="status"),
+        due_date: date | None = None,
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = Installment.filter(plan__user_id=user.user_id)
+        if status_filter:
+            if status_filter not in {"pending", "paid", "overdue", "paid_late"}:
+                raise _error(422, "VALIDATION_ERROR", "Unknown installment status")
+            query = query.filter(status=status_filter)
+        if due_date is not None:
+            query = query.filter(due_date=due_date)
+        total = await query.count()
+        rows = await (
+            query.order_by("due_date", "sequence_no")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [
+                {
+                    **_installment_payload(row),
+                    "plan_id": row.plan_id,
+                }
+                for row in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.post("/installments/{installment_id}/pay")
+    async def pay(
+        installment_id: str,
+        idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+        user: User = Depends(current_user_dependency),
+    ):
+        try:
+            result = await pay_installment(
+                user.user_id,
+                installment_id,
+                idempotency_key,
+                source="manual",
+            )
+        except ResourceNotFound as exc:
+            raise _error(404, "NOT_FOUND", str(exc)) from exc
+        except InsufficientFunds as exc:
+            raise _error(409, "INSUFFICIENT_FUNDS", str(exc)) from exc
+        except DomainConflict as exc:
+            raise _error(409, exc.code, str(exc)) from exc
+        return {
+            "payment_id": result["payment_id"],
+            "installment_id": result["installment_id"],
+            "principal": format_money(result["principal_minor"]),
+            "fee": format_money(result["fee_minor"]),
+            "installment_status": result["installment_status"],
+            "wallet_balance": format_money(result["wallet_balance_minor"]),
+            "already_processed": result["already_processed"],
+            "notice": DEMO_NOTICE,
+        }
+
+    @router.get("/payments")
+    async def payments(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = Payment.filter(installment__plan__user_id=user.user_id)
+        total = await query.count()
+        rows = await (
+            query.order_by("-paid_at")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [
+                {
+                    "payment_id": row.payment_id,
+                    "installment_id": row.installment_id,
+                    "principal": format_money(row.principal_minor),
+                    "fee": format_money(row.fee_minor),
+                    "source": row.source,
+                    "paid_at": row.paid_at,
+                    "created_at": row.created_at,
+                }
+                for row in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/reminders")
+    async def reminders(
+        status_filter: str | None = Query(default=None, alias="status"),
+        channel: str | None = None,
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: User = Depends(current_user_dependency),
+    ):
+        query = Reminder.filter(user_id=user.user_id)
+        if status_filter:
+            if status_filter not in {"pending", "sent", "failed", "cancelled"}:
+                raise _error(422, "VALIDATION_ERROR", "Unknown reminder status")
+            query = query.filter(status=status_filter)
+        if channel:
+            if channel not in {"inapp", "telegram"}:
+                raise _error(422, "VALIDATION_ERROR", "Unknown reminder channel")
+            query = query.filter(channel=channel)
+        total = await query.count()
+        rows = await (
+            query.order_by("-scheduled_for")
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return {
+            "items": [
+                {
+                    "reminder_id": row.reminder_id,
+                    "installment_id": row.installment_id,
+                    "kind": row.kind,
+                    "channel": row.channel,
+                    "scheduled_for": row.scheduled_for,
+                    "sent_at": row.sent_at,
+                    "status": row.status,
+                    "message_text": row.message_text,
+                    "template_id": row.template_id,
+                }
+                for row in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
+
+    @router.get("/reminders/{reminder_id}")
+    async def reminder_detail(
+        reminder_id: str,
+        user: User = Depends(current_user_dependency),
+    ):
+        row = await Reminder.filter(
+            reminder_id=reminder_id,
+            user_id=user.user_id,
+        ).first()
+        if row is None:
+            raise _error(404, "NOT_FOUND", "Reminder not found")
+        return {
+            "reminder_id": row.reminder_id,
+            "installment_id": row.installment_id,
+            "kind": row.kind,
+            "channel": row.channel,
+            "scheduled_for": row.scheduled_for,
+            "sent_at": row.sent_at,
+            "status": row.status,
+            "message_text": row.message_text,
+            "template_id": row.template_id,
+            "version": row.version,
+        }
+
+    return router
+
+
+async def seed_catalogue() -> None:
+    """Add missing synthetic catalogue rows without overwriting existing snapshots."""
+    from pathlib import Path
+
+    catalogue_file = Path(__file__).resolve().parent / "data" / "products.json"
+    products = json.loads(catalogue_file.read_text(encoding="utf-8"))
+    for source in products:
+        exists = await Product.filter(product_id=source["id"]).exists()
+        if not exists:
+            await Product.create(
+                product_id=source["id"],
+                name=source["name"],
+                description="Вымышленный товар для учебной демонстрации.",
+                category=source["category"],
+                price_minor=int(source["price"]) * 100,
+                is_active=True,
+            )
+
+
+__all__ = ["create_bnpl_router", "seed_catalogue"]
