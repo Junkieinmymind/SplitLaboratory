@@ -13,6 +13,7 @@
 | Каталог | GET /api/v1/products |
 | Предварительный лимит | GET /api/v1/underwriting/me/limit |
 | Заявка / решение / учебный заказ / график | POST /api/v1/underwriting/applications |
+| История заказов | GET /api/v1/orders |
 | Платежи пользователя | GET /api/v1/installments |
 | Ручное учебное погашение | POST /api/v1/installments/{installment_id}/pay |
 | Черновики напоминаний | GET /api/v1/reminders |
