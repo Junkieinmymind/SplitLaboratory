@@ -20,7 +20,6 @@ from splitlab.bnpl import (
     ResourceNotFound,
     get_payment_plan_for_user,
     get_wallet,
-    list_wallet_transactions,
     pay_installment,
     top_up_wallet,
 )
@@ -71,6 +70,13 @@ CATALOG_CATEGORIES = {"Электроника", "Аксессуары", "Обу�
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail=code)
+
+
+def _parse_query_money(value: str, field_name: str) -> int:
+    try:
+        return parse_money(value)
+    except MoneyFormatError as exc:
+        raise _error(422, "VALIDATION_ERROR", f"{field_name}: {exc}") from exc
 
 
 def _product_payload(product: Product) -> dict[str, Any]:
@@ -280,6 +286,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def wallet_topup(
         payload: WalletTopUpRequest,
         user: User = Depends(current_user_dependency),
+        response: Response = None,
     ):
         amount_minor = parse_money(payload.amount)
         try:
@@ -295,6 +302,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             raise _error(409, exc.code, str(exc)) from exc
         except BNPLServiceError as exc:
             raise _error(exc.status_code, exc.code, str(exc)) from exc
+        if result["already_processed"] and response is not None:
+            response.status_code = 200
         return {
             "wallet_id": result["wallet_id"],
             "balance": format_money(result["balance_minor"]),
@@ -327,9 +336,18 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
 
             query = query.filter(Q(name__icontains=q) | Q(description__icontains=q))
         if price_min is not None:
-            query = query.filter(price_minor__gte=parse_money(price_min))
+            query = query.filter(
+                price_minor__gte=_parse_query_money(price_min, "price_min")
+            )
         if price_max is not None:
-            query = query.filter(price_minor__lte=parse_money(price_max))
+            query = query.filter(
+                price_minor__lte=_parse_query_money(price_max, "price_max")
+            )
+        if price_min is not None and price_max is not None:
+            if _parse_query_money(price_min, "price_min") > _parse_query_money(
+                price_max, "price_max"
+            ):
+                raise _error(422, "VALIDATION_ERROR", "price_min exceeds price_max")
         total = await query.count()
         items = await (
             query.order_by("category", "name")
@@ -416,9 +434,9 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             for key, value in changes.items():
                 if key == "version":
                     continue
-                if key == "price":
-                    product.price_minor = parse_money(value)  # type: ignore[arg-type]
-                elif value is not None or key in {"description", "is_active"}:
+                if key == "price" and value is not None:
+                    product.price_minor = parse_money(value)
+                elif value is not None or key == "description":
                     setattr(product, key, value.strip() if key == "name" else value)
             product.version += 1
             product.updated_at = datetime.now(UTC)
