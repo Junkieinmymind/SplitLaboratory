@@ -68,3 +68,74 @@ def explain_decision(
         # Keep the demo usable even when credentials, quota, network or certificates fail.
         pass
     return template_explanation(decision), "template_fallback"
+
+
+def template_explanation_minor(decision: dict[str, int | str | bool]) -> str:
+    """Render a one-sentence explanation from the minor-unit Risk Engine result."""
+    from splitlab.money import format_money
+
+    limit = format_money(int(decision["approved_limit_minor"]))
+    requested = format_money(int(decision["requested_amount_minor"]))
+    disposable = format_money(int(decision["disposable_income_minor"]))
+
+    if decision["approved"]:
+        return (
+            f"Покупка на {requested} ₽ укладывается в учебный лимит {limit} ₽; "
+            f"свободный доход после обязательных расходов — {disposable} ₽. "
+            "Это демонстрационная оценка, а не одобрение реального кредита."
+        )
+    if decision["reason_code"] == "limit_below_minimum":
+        return (
+            f"Учебный лимит составляет {limit} ₽ и ниже минимального порога 1 000,00 ₽, "
+            "поэтому заявка отклонена."
+        )
+    return (
+        f"Запрошенная сумма {requested} ₽ превышает рассчитанный учебный лимит "
+        f"{limit} ₽; это не оценка платёжеспособности реального человека."
+    )
+
+
+def explain_decision_minor(
+    decision: dict[str, int | str | bool],
+) -> tuple[str, str]:
+    """Explain a minor-unit result; the model cannot alter any decision facts."""
+    template = template_explanation_minor(decision)
+    if not settings.gigachat_credentials:
+        return template, "template"
+
+    try:
+        from gigachat import GigaChat
+
+        facts = {
+            "approved": bool(decision["approved"]),
+            "reason_code": str(decision["reason_code"]),
+            "approved_limit": str(decision["approved_limit_minor"]),
+            "requested_amount": str(decision["requested_amount_minor"]),
+            "disposable_income": str(decision["disposable_income_minor"]),
+            "history_multiplier": str(decision["history_multiplier"]),
+        }
+        prompt = (
+            "Ты — объясняющий помощник учебного BNPL-симулятора SplitLab. "
+            "Сформулируй одно понятное предложение по-русски на основе JSON. "
+            "Не меняй решение, коды причин и денежные значения. "
+            "Деньги заданы в целых копейках. Не обещай реальный кредит и не давай "
+            "финансовых советов.\\n"
+            f"Результат детерминированного расчёта: {json.dumps(facts, ensure_ascii=False)}"
+        )
+        client_options = {
+            "credentials": settings.gigachat_credentials,
+            "scope": settings.gigachat_scope,
+            "base_url": settings.gigachat_base_url,
+            "model": settings.gigachat_model,
+            "verify_ssl_certs": True,
+        }
+        if settings.gigachat_ca_bundle_file:
+            client_options["ca_bundle_file"] = settings.gigachat_ca_bundle_file
+        with GigaChat(**client_options) as client:
+            response = client.chat.create(prompt)
+            text = response.messages[0].content[0].text.strip()
+        if text:
+            return text, "gigachat"
+    except Exception:
+        pass
+    return template, "template_fallback"
