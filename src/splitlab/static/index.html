@@ -130,7 +130,11 @@
         <div class="section-heading"><div><p class="eyebrow">04 / УПРАВЛЯЙ ГРАФИКОМ</p><h2>Платежи и история</h2></div><p>Погашение возможно только в пределах виртуального баланса. Сумма берётся из серверного графика.</p></div>
         <div class="payments-grid">
           <div class="surface data-card">
-            <div class="card-heading"><h3>Мои платежи</h3><button type="button" class="text-button" id="refresh-button">Обновить</button></div>
+            <div class="card-heading"><h3>Мои покупки</h3><button type="button" class="text-button" id="refresh-button">Обновить</button></div>
+            <div id="orders-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем покупки…</p></div>
+          </div>
+          <div class="surface data-card">
+            <div class="card-heading"><h3>Мои платежи</h3></div>
             <div id="installments-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем платежи…</p></div>
           </div>
           <div class="surface data-card">
