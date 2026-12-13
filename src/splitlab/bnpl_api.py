@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -518,7 +519,9 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             history=history,
             requested_amount_minor=product.price_minor,
         ).to_dict()
-        explanation, explanation_mode = explain_decision_minor(risk_decision)
+        explanation, explanation_mode = await asyncio.to_thread(
+            explain_decision_minor, risk_decision
+        )
         first_due_date = payload.first_due_date or (
             datetime.now(UTC).date() + timedelta(days=7)
         )
