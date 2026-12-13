@@ -11,7 +11,7 @@
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
-- FastAPI, SQLite и Tortoise ORM: помимо demo_events, в основной код добавлены доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments, reminders и audit log. src/splitlab/bnpl.py обслуживает доменные операции баланса/покупок/погашений; src/splitlab/reminders.py планирует и сохраняет напоминания. C1 Auth (Argon2/JWT, DB-backed роли и admin audit) интегрирован в main через PR #25; публичные BNPL API-маршруты и интеграция с интерфейсом остаются следующим этапом.
+- FastAPI, SQLite и Tortoise ORM: помимо demo_events, реализованы доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments, reminders и audit log. C1 Auth (Argon2/JWT, DB-backed роли и admin audit) и защищённые BNPL API v1 маршруты объединены в одном backend-контуре. Новые API покрывают каталог, limit quote, заявки, покупки, графики, погашения, историю операций и чтение напоминаний.
 - Reminder Agent: детерминированное формирование предстоящих/просроченных напоминаний, безопасный шаблонный fallback, опциональное перефразирование GigaChat и идемпотентное хранение по платежу/типу/каналу. Автоматической доставки пока нет.
 - Дополнительный Telegram-бот на aiogram.
 - Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
@@ -46,7 +46,7 @@ uv sync --locked --all-extras
 cp .env.example .env
 ```
 
-Укажи GIGACHAT_CREDENTIALS, если у команды есть разрешённый ключ API. Не добавляй ключ в Git. Без него Explainer автоматически использует шаблонное объяснение. Для Telegram задай TELEGRAM_BOT_TOKEN.
+Скопируй .env.example в .env. Для новых auth endpoints сгенерируй AUTH_JWT_SECRET командой python -c "import secrets; print(secrets.token_urlsafe(48))" и сохрани секрет только в локальном .env или secret store; минимум 32 символа. Для production задай SPLITLAB_ENV=production. Максимум учебного пополнения задаётся WALLET_MAX_TOPUP_MINOR (по умолчанию 10000000 копеек = 100000.00 ₽). Укажи GIGACHAT_CREDENTIALS при наличии разрешённого ключа API; без него Explainer использует шаблонный fallback. Для Telegram задай TELEGRAM_BOT_TOKEN.
 
 GigaChat SDK требует корректно настроенных сертификатов НУЦ Минцифры. Не отключай проверку TLS. Актуальные настройки подключения смотри в [официальной документации GigaChat](https://developers.sber.ru/docs/ru/gigachain/tools/python/gigachat).
 
@@ -100,7 +100,7 @@ docker compose up --build
 
 SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. Reminder Agent integration adds a `reminders` table with a unique `(installment_id, kind, channel)` key. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates. `src/splitlab/reminders.py` persists a planned reminder only after rechecking the installment owner, current status, amount and due date; the database key makes retries idempotent and keeps in-app and Telegram records distinct.
 
-**Important:** C1 authentication endpoints are implemented in main through PR #25: registration, login, /api/v1/auth/me, profile display-name update, admin user listing and versioned account disable. All protected requests reload the user and role from SQLite; disabling the account revokes existing access tokens. Public registration can create only role user; the first admin is seeded by an operator command. JWT is disabled without an explicitly configured secret. The wallet/order/payment and reminder domain services still do not have their public /api/v1 routes and are not yet used by the running UI. Reminder records are stored as pending drafts only; there is no scheduler or background Telegram delivery. The legacy Risk Engine uses whole RUB while new persistence uses kopecks, so the money boundary must be migrated before exposing the new domain operations. No real money or payment integrations are involved. A versioned database-migration workflow is also still required before evolving deployed schemas.
+**API v1 и границы использования:** C1 Auth реализован (Argon2/JWT, DB-backed role/active checks, operator-only admin seed). Защищённые BNPL v1 endpoints используют DB-backed identity и не принимают user_id от клиента. Доступны виртуальный кошелёк и ограниченное идемпотентное пополнение, каталог, расчёт лимита в копейках, заявки и решения, создание заказа с четырьмя платежами, ручное учебное погашение из виртуального баланса, ledger/payment history и чтение напоминаний. C2 synthetic profile сохраняется только с явным opt-in; отзыв согласия удаляет запись профиля и оставляет только audit metadata. C5 блокирует новую заявку, если backend уже установил status=overdue; дата сама по себе не меняет статус. Внешний money формат — string с двумя знаками, внутренний — integer kopecks. Legacy /api/assess оставлен без изменений и по-прежнему принимает целые рубли; новая v1 использует отдельный minor-unit Risk Engine. Веб-интерфейс пока продолжает вызывать legacy /api/*; его переключение на v1 остаётся отдельной frontend-задачей. Напоминания сохраняются как pending drafts и доступны на чтение; scheduler и фоновая Telegram-доставка не реализованы. Нет реальных денег и платёжных интеграций. Версионируемые DB migrations всё ещё нужны до развития схемы на уже развёрнутых непустых БД.
 
 ## API
 
@@ -117,6 +117,23 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 | PATCH | /api/v1/users/me | Обновление псевдонима с version check |
 | GET | /api/v1/admin/users | Список пользователей (admin only) |
 | PATCH | /api/v1/admin/users/{user_id} | Отключение пользователя с audit log (admin only) |
+
+| GET | /api/v1/wallets/me | Собственный виртуальный баланс |
+| GET | /api/v1/wallets/me/transactions | Собственный ledger с фильтром kind и пагинацией |
+| POST | /api/v1/wallets/me/topup | Идемпотентное учебное пополнение с верхним пределом |
+| GET | /api/v1/products | Каталог с category/price_min/price_max/q и пагинацией |
+| GET | /api/v1/products/{product_id} | Карточка активного товара |
+| POST/PATCH | /api/v1/admin/products | Создание/изменение товара администратором с audit/version |
+| GET | /api/v1/underwriting/me/limit | Текущий учебный лимит |
+| POST | /api/v1/underwriting/applications | Заявка, решение и одобренный заказ/план |
+| GET | /api/v1/underwriting/applications | Собственные заявки |
+| GET | /api/v1/underwriting/applications/{application_id} | Собственная заявка |
+| GET | /api/v1/orders, /api/v1/payment-plans | Собственные заказы и графики |
+| GET | /api/v1/installments | Собственные платежи по графику |
+| POST | /api/v1/installments/{installment_id}/pay | Ручное виртуальное погашение с Idempotency-Key |
+| GET | /api/v1/payments | История собственных погашений |
+| GET | /api/v1/reminders, /api/v1/reminders/{reminder_id} | Собственные pending/прочие reminder-записи |
+| GET | /api/v1/admin/risk-rules | Read-only параметры учебной риск-модели (admin only) |
 
 ## Общая файловая память AI
 
@@ -136,7 +153,7 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 
 ## Принцип безопасности
 
-Underwriter рассчитывает числовой лимит и решение; LLM может только сформулировать объяснение на основе уже рассчитанных значений. Legacy /api/assess не сохраняет финансовые входы. Auth использует Argon2-хеши паролей и JWT, подписываемый обязательным внешним секретом; роль и active flag читаются из БД при каждом запросе. SQLite хранит учётные записи, audit metadata, агрегированные события и учебные виртуальные доменные записи (кошельки/ledger/заказы/платежи); исходные финансовые I/E/O не сохраняются без отдельного opt-in. Реальные анкеты, займы и деньги не используются. Полный список ограничений — в docs/SECURITY.md.
+Underwriter v1 рассчитывает лимит в копейках; LLM может только объяснить уже полученный результат. Legacy /api/assess не сохраняет финансовые входы. Auth использует Argon2-хеши и JWT с обязательным внешним секретом; роль и active flag читаются из БД при каждом защищённом запросе. C2 demo profile сохраняется только после явного opt-in и удаляется при отзыве согласия; без opt-in финансовые I/E/O остаются только в текущем расчёте. SQLite также хранит учебные виртуальные кошельки/ledger/заказы/планы/платежи и аудит; это не реальные деньги. Полный список ограничений — в docs/SECURITY.md.
 
 ## Целевая спецификация MVP
 
