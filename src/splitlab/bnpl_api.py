@@ -45,8 +45,8 @@ from splitlab.models import (
     UnderwritingDecision,
     User,
     Wallet,
+    WalletTransaction,
 )
-from splitlab.reminders import InstallmentFacts, generate_reminder, persist_reminder
 from splitlab.schemas import (
     ProductCreateRequest,
     ProductResponse,
@@ -59,7 +59,6 @@ from splitlab.underwriting import (
     RULESET_VERSION,
     RISK_CONFIG_SNAPSHOT,
     create_application_bundle,
-    get_active_overdue,
     get_history_kind,
 )
 
