@@ -13,13 +13,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project
+    uv sync --locked --extra telegram --no-install-project
 
 COPY src ./src
 COPY data ./data
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked
+    uv sync --locked --extra telegram
 
 RUN useradd --create-home appuser \
     && mkdir -p /app/.splitlab \

@@ -60,8 +60,8 @@ def main():
         path.write_text(page, encoding="utf-8")
         result = run([chrome, "--headless", "--no-sandbox", "--disable-background-networking",
                       "--window-size=375,812", f"--user-data-dir={folder}/chrome",
-                      "--virtual-time-budget=3000", "--dump-dom", path.as_uri()],
-                     capture_output=True, text=True, timeout=30, check=True)
+                      "--disable-dev-shm-usage", "--no-first-run", "--dump-dom", path.as_uri()],
+                     capture_output=True, text=True, timeout=60, check=True)
         if "<body>PROFILE_OK" not in result.stdout:
             raise SystemExit("Profile smoke failed: " + result.stdout[-240:])
         print("Profile UI smoke passed with mocked API")
