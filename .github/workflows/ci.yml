@@ -40,6 +40,14 @@ jobs:
       - name: Check Python 3.12 lockfile
         run: uv lock --check
 
+      - name: Resolve Windows zoneinfo in a temporary copy
+        run: |
+          cp pyproject.toml uv.lock "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          sed -i '/"tortoise-orm>=/a\    "tzdata>=2025.2; sys_platform == \x27win32\x27",' pyproject.toml
+          uv lock
+          diff -u "$GITHUB_WORKSPACE/uv.lock" uv.lock || test $? = 1
+
       - name: Install project
         run: uv sync --locked --extra dev
 
