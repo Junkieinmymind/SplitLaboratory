@@ -168,3 +168,18 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
   .data-row .small-action,.data-row .status-text { grid-column:1/-1; justify-self:start; }
   footer { flex-wrap:wrap; font-size:10px; }
 }
+
+/* Compact launch inside Telegram. Keep the educational notice visible. */
+.mini-app .hero { display:block; padding:16px 0 8px; }
+.mini-app .hero-copy > :not(.hero-note), .mini-app .hero-panel { display:none; }
+.mini-app .hero-note { margin:0; }
+.mini-app .auth-section { padding-top:16px; }
+.mini-app .topbar { padding-top:env(safe-area-inset-top, 0px); }
+.mini-app main { padding-bottom:env(safe-area-inset-bottom, 0px); }
+.mini-app input { font-size:16px; }
+.mini-app .button { min-height:44px; }
+@media (max-width:380px) {
+  .mini-app .topbar { gap:8px; padding-inline:12px; }
+  .mini-app .demo-tag { white-space:normal; }
+  .mini-app .workspace-heading { flex-wrap:wrap; }
+}

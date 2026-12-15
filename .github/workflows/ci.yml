@@ -43,6 +43,19 @@ jobs:
       - name: Test
         run: uv run --locked --extra dev pytest
 
+      - name: Test Telegram commands without credentials
+        run: uv run --locked --extra dev --extra telegram pytest tests/test_telegram_bot.py
+
+      - name: Smoke-test local startup without .env
+        run: |
+          export SPLITLAB_DB_PATH="$RUNNER_TEMP/launch.sqlite3"
+          .venv/bin/python -m splitlab --port 8011 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8011/api/health
+          curl -fsS 'http://127.0.0.1:8011/?source=telegram' | grep -q 'mini-app'
+          curl -fsS -H 'Content-Type: application/json' -d '{"username":"demo_start","password":"offline fixture password"}' http://127.0.0.1:8011/api/v1/auth/register
+
       - name: Build wheel and verify packaged catalogue
         run: |
           uv build --wheel --out-dir dist

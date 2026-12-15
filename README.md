@@ -30,12 +30,24 @@ uv sync --locked --extra dev
 Запуск приложения:
 
 ```bash
-uv run --locked uvicorn splitlab.api:app --reload
+uv run --locked python -m splitlab
 ```
 
 Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
 
 Активация виртуального окружения вручную не требуется: `uv run` использует проектное окружение `.venv`.
+
+Для локальной демонстрации достаточно команды запуска из корня проекта с установленным uv. Она читает `.env`. В режиме development без секрета создаётся случайный ключ в памяти процесса. После перезапуска войди заново. Учебные аккаунты и баланс остаются в SQLite. При занятом порте добавь `--port 8001`.
+
+## Запуск внутри Telegram
+
+Пользователю достаточно открыть личный чат с ботом, отправить `/start` и нажать **Открыть SplitLab**. Внутри Telegram откроется компактная версия сайта. Для входа нужен учебный аккаунт SplitLab. Бот не запрашивает пароль в переписке.
+
+Владелец сервера один раз настраивает бота и публичный HTTPS-адрес. [Инструкция по запуску и проверке](docs/TELEGRAM.md).
+
+```bash
+uv run --locked --extra telegram python -m splitlab --telegram
+```
 
 ## Полная установка дополнительных модулей
 
@@ -43,7 +55,7 @@ uv run --locked uvicorn splitlab.api:app --reload
 
 ```bash
 uv sync --locked --all-extras
-cp .env.example .env
+cp -n .env.example .env
 ```
 
 Скопируй .env.example в .env. Для новых auth endpoints сгенерируй AUTH_JWT_SECRET командой python -c "import secrets; print(secrets.token_urlsafe(48))" и сохрани секрет только в локальном .env или secret store; минимум 32 символа. Для production задай SPLITLAB_ENV=production. Максимум учебного пополнения задаётся WALLET_MAX_TOPUP_MINOR (по умолчанию 10000000 копеек = 100000.00 ₽). Укажи GIGACHAT_CREDENTIALS при наличии разрешённого ключа API; без него Explainer использует шаблонный fallback. Для Telegram задай TELEGRAM_BOT_TOKEN.
@@ -89,6 +101,8 @@ uv run --locked python scripts/evaluate_demo_data.py
 - `make lock` и `make check-lock` — обновление и проверка lock-файла.
 
 ## Docker
+
+Для входа в контейнерной версии заранее настрой AUTH_JWT_SECRET в .env. Временный ключ доступен только в локальном режиме запуска через python -m splitlab.
 
 ```bash
 docker compose up --build

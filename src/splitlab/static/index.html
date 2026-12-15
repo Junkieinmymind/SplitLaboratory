@@ -6,6 +6,12 @@
   <meta name="description" content="SplitLab — учебный BNPL-симулятор с виртуальным балансом, прозрачным расчётом и графиком платежей.">
   <meta name="theme-color" content="#17231f">
   <title>SplitLab — осознанные покупки и платежи</title>
+  <script>
+    // Presentation only. Telegram launch parameters never establish identity.
+    if (new URLSearchParams(location.search).get("source") === "telegram") {
+      document.documentElement.classList.add("mini-app");
+    }
+  </script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
