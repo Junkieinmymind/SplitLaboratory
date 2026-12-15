@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 
 from splitlab.api import create_app
+from splitlab.backup import backup, restore
 
 AUTH_SECRET = "test-only-auth-secret-that-is-long-enough-1234567890"
 
@@ -294,7 +296,8 @@ def test_application_reasons_expose_money_strings_not_internal_minor_units(tmp_p
 
 
 
-def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path) -> None:
+@pytest.mark.parametrize("from_backup", [False, True])
+def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path, from_backup) -> None:
     database_path = tmp_path / "bnpl-restart.sqlite3"
     payment_key = "restart-payment-idempotency"
     topup_key = "restart-topup-idempotency"
@@ -336,6 +339,12 @@ def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path)
         )
         assert payment.status_code == 200, payment.text
         assert payment.json()["wallet_balance"] == "6000.00"
+
+        if from_backup:
+            snapshot = tmp_path / "snapshot.sqlite3"
+            digest = backup(database_path, snapshot)
+            database_path = tmp_path / "restored.sqlite3"
+            restore(snapshot, database_path, digest)
 
     # A new FastAPI lifespan and ORM connection must read the persisted state.
     with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as restarted:
