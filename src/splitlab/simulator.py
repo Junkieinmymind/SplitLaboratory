@@ -8,8 +8,8 @@ from typing import Any
 
 def split_into_four(amount: int) -> list[int]:
     """Split an integer RUB amount into four parts, placing remainder in the last week."""
-    if type(amount) is not int or amount <= 0:
-        raise ValueError("amount must be a positive integer")
+    if type(amount) is not int or amount < 4:
+        raise ValueError("amount must be at least four whole rubles")
     base, remainder = divmod(amount, 4)
     return [base, base, base, base + remainder]
 
@@ -20,8 +20,8 @@ def simulate_schedule(
     late_days: list[int] | None = None,
 ) -> dict[str, Any]:
     """Create four weekly installments with optional hypothetical payment delays."""
-    if type(purchase_amount) is not int or purchase_amount <= 0:
-        raise ValueError("purchase_amount must be a positive integer")
+    if type(purchase_amount) is not int or purchase_amount < 4:
+        raise ValueError("purchase_amount must be at least four whole rubles")
     delays = late_days if late_days is not None else [0, 0, 0, 0]
     if len(delays) != 4 or any(
         type(day) is not int or day < 0 or day > 90 for day in delays

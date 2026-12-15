@@ -25,6 +25,15 @@ def test_schedule_is_weekly_and_marks_delays():
     assert result["late_count"] == 2
 
 
+@pytest.mark.parametrize("amount", [1, 2, 3])
+def test_no_zero_installments(amount):
+    with pytest.raises(ValueError):
+        simulate_schedule(amount, date.today())
+    with pytest.raises(ValueError):
+        split_into_four(amount)
+    assert split_into_four(4) == [1, 1, 1, 1]
+
+
 def test_invalid_delay_list_is_rejected():
     with pytest.raises(ValueError):
         simulate_schedule(1_000, date.today(), [0, 0])

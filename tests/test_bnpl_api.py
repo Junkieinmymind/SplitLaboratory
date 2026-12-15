@@ -35,6 +35,43 @@ def _register_and_login(client: TestClient, username: str) -> dict[str, str]:
     return _login(client, username)
 
 
+def test_application_replay_after_restart(tmp_path):
+    db = tmp_path / "replay.sqlite3"
+    path = "/api/v1/underwriting/applications"
+    key = {"Idempotency-Key": "purchase-1"}
+    payload = {
+        "product_id": "headphones",
+        "profile": {
+            "income": "90000.00",
+            "monthly_expenses": "35000.00",
+            "existing_obligations": "10000.00",
+        },
+    }
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "replay_owner") | key
+        first = client.post(path, headers=headers, json=payload)
+        assert first.status_code == 201, first.text
+        assert first.json()["order"]
+
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _login(client, "replay_owner") | key
+        retry = client.post(path, headers=headers, json=payload)
+        assert retry.status_code == 201
+        assert retry.json() == first.json()
+        changed = payload | {"profile_storage_consent": True}
+        assert client.post(path, headers=headers, json=changed).status_code == 409
+        assert client.get(path, headers=headers).json()["total"] == 1
+        assert client.get("/api/v1/orders", headers=headers).json()["total"] == 1
+        other = _register_and_login(client, "replay_other") | key
+        separate = client.post(path, headers=other, json=payload)
+        assert separate.status_code == 201
+        assert separate.json()["order"]["order_id"] != first.json()["order"]["order_id"]
+        small = client.post("/api/simulate", json={
+            "purchase_amount": 3, "first_payment_date": "2027-01-01"
+        })
+        assert small.status_code == 422
+
+
 def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
     database_path = tmp_path / "bnpl-api.sqlite3"
     with TestClient(create_app(database_path, auth_secret_key=AUTH_SECRET)) as client:

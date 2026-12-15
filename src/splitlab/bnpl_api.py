@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -43,10 +45,12 @@ from splitlab.schemas import (
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
+    SyntheticProfileInput,
     UnderwritingApplicationRequest,
     WalletTopUpRequest,
 )
 from splitlab.underwriting import (
+    replay_application,
     ENGINE_VERSION,
     RULESET_VERSION,
     RISK_CONFIG_SNAPSHOT,
@@ -216,7 +220,7 @@ def _risk_inputs(profile: dict[str, int]) -> dict[str, int]:
     }
 
 
-def create_bnpl_router(current_user_dependency, admin_dependency):
+def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | None):
     """Build the v1 domain router using the same DB-backed C1 identity as Auth."""
     router = APIRouter(prefix="/api/v1", tags=["BNPL"])
 
@@ -514,11 +518,43 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             "notice": "Лимит рассчитан по учебной эвристике и не является банковским решением.",
         }
 
+    @router.post("/underwriting/me/limit")
+    async def preview_limit(
+        payload: SyntheticProfileInput,
+        user: User = Depends(current_user_dependency),
+    ):
+        """One-off preview without putting synthetic amounts into URL logs."""
+        return await underwriting_limit(
+            income=payload.income,
+            monthly_expenses=payload.monthly_expenses,
+            existing_obligations=payload.existing_obligations,
+            user=user,
+        )
+
     @router.post("/underwriting/applications", status_code=201)
     async def create_application(
         payload: UnderwritingApplicationRequest,
+        idempotency_key: str | None = Header(default=None, min_length=1, max_length=128),
         user: User = Depends(current_user_dependency),
     ):
+        replay = None
+        if idempotency_key is not None:
+            if not idempotency_key.strip():
+                raise _error(422, "VALIDATION_ERROR", "Empty Idempotency-Key")
+            if not secret:
+                raise _error(503, "AUTH_UNAVAILABLE", "Authentication unavailable")
+            request_id = hashlib.sha256(f"{user.user_id}:{idempotency_key}".encode()).hexdigest()
+            fingerprint = hmac.new(
+                secret.encode(), f"application:{request_id}:{payload.model_dump_json()}".encode(), "sha256"
+            ).hexdigest()
+            replay = (request_id, fingerprint)
+            try:
+                saved = await replay_application(*replay)
+            except ValueError as exc:
+                raise _error(409, "IDEMPOTENCY_CONFLICT", "Key reused with different data") from exc
+            if saved is not None:
+                return {**saved, "notice": DEMO_NOTICE}
+
         product = await Product.filter(
             product_id=payload.product_id, is_active=True
         ).first()
@@ -562,8 +598,11 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 explanation_source=explanation_mode,
                 first_due_date=first_due_date,
                 consented_profile=consented_profile,
+                replay=replay,
             )
         except ValueError as exc:
+            if str(exc) == "idempotency_conflict":
+                raise _error(409, "IDEMPOTENCY_CONFLICT", "Key reused with different data") from exc
             if str(exc) == "product_unavailable":
                 raise _error(422, "PRODUCT_INACTIVE", "Product is no longer available") from exc
             raise
@@ -704,7 +743,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             query = query.filter(due_date=due_date)
         total = await query.count()
         rows = await (
-            query.order_by("due_date", "sequence_no")
+            query.order_by("due_date", "sequence_no", "installment_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

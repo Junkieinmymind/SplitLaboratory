@@ -191,7 +191,7 @@ def create_app(
     )
     auth_router, current_user, require_admin = create_auth_router(secret, token_ttl)
     application.include_router(auth_router)
-    application.include_router(create_bnpl_router(current_user, require_admin))
+    application.include_router(create_bnpl_router(current_user, require_admin, secret))
     application.state.get_current_user = current_user
     application.state.require_admin = require_admin
 

@@ -357,6 +357,17 @@ class Reminder(Model):
 
 
 
+class ApplicationReplay(Model):
+    """Committed response for one user-scoped application request."""
+
+    request_id = fields.CharField(max_length=64, primary_key=True)
+    fingerprint = fields.CharField(max_length=64)
+    response = fields.JSONField()
+
+    class Meta:
+        table = "application_replays"
+
+
 class AuditLog(Model):
     """Append-only audit metadata for privileged account operations."""
 

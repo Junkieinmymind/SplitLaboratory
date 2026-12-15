@@ -6,10 +6,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from fastapi.encoders import jsonable_encoder
 from tortoise.transactions import in_transaction
 
 from splitlab.bnpl import split_amount_into_four
 from splitlab.models import (
+    ApplicationReplay,
     AuditLog,
     DemoProfile,
     Installment,
@@ -53,6 +55,18 @@ async def get_active_overdue(user_id: str, *, using_db=None) -> bool:
     return await query.exists()
 
 
+async def replay_application(request_id: str, fingerprint: str, *, using_db=None):
+    query = ApplicationReplay.filter(request_id=request_id)
+    if using_db is not None:
+        query = query.using_db(using_db)
+    saved = await query.first()
+    if saved is None:
+        return None
+    if saved.fingerprint != fingerprint:
+        raise ValueError("idempotency_conflict")
+    return saved.response
+
+
 async def create_application_bundle(
     *,
     user_id: str,
@@ -63,6 +77,7 @@ async def create_application_bundle(
     explanation: str,
     explanation_source: str,
     first_due_date: date,
+    replay: tuple[str, str] | None = None,
     consented_profile: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Create application/decision and, only when approved, order/plan/installments.
@@ -79,6 +94,11 @@ async def create_application_bundle(
         )
         if user is None:
             raise ValueError("user_not_active")
+
+        if replay:
+            saved = await replay_application(*replay, using_db=connection)
+            if saved is not None:
+                return saved
 
         product = (
             await Product.filter(product_id=product_id, is_active=True)
@@ -123,6 +143,10 @@ async def create_application_bundle(
                         "updated_at",
                     ],
                 )
+            # Keep the profile editor's optimistic version valid across both write paths.
+            user.version += 1
+            user.updated_at = now
+            await user.save(using_db=connection, update_fields=["version", "updated_at"])
             await AuditLog.create(
                 audit_id=str(uuid4()),
                 actor_id=user_id,
@@ -139,8 +163,7 @@ async def create_application_bundle(
             risk_decision["reason_code"]
         )
         explanation_text = (
-            "Заявка отклонена: у пользователя есть непогашенный платёж со статусом "
-            "overdue. Числовой лимит при этом не изменяется."
+            "Покупка пока недоступна, потому что по предыдущему заказу есть просроченный платёж."
             if active_overdue
             else explanation
         )
@@ -252,7 +275,7 @@ async def create_application_bundle(
                 },
             }
 
-        return {
+        result = {
             "application": {
                 "application_id": application.application_id,
                 "product_id": product_id,
@@ -274,6 +297,14 @@ async def create_application_bundle(
             "explanation_source": "llm" if source in {"gigachat", "llm"} else "template",
             "order": order_payload,
         }
+        if replay:
+            await ApplicationReplay.create(
+                request_id=replay[0],
+                fingerprint=replay[1],
+                response=jsonable_encoder(result),
+                using_db=connection,
+            )
+        return result
 
 
 def _money(amount_minor: int) -> str:

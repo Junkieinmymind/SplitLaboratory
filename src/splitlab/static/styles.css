@@ -80,7 +80,15 @@ label small { color:var(--muted); font-size:10px; font-weight:450; }
 code { background:rgba(30,60,37,.07); padding:2px 4px; border-radius:4px; }
 .workspace { padding-bottom:25px; }
 .workspace-heading { padding:28px 0 20px; display:flex; align-items:center; justify-content:space-between; gap:20px; }
-.workspace-heading h2 { margin-bottom:7px; }
+.workspace-heading h2 { margin-bottom:7px; overflow-wrap:anywhere; }
+.profile-panel summary { cursor:pointer; font-weight:750; color:var(--green-dark); }
+#profile-state { font-size:13px; font-weight:500; }
+.profile-fields { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); margin:16px 0; }
+.profile-panel .profile-opt,.profile-actions { display:flex; gap:10px; align-items:center; }
+.profile-opt input { width:20px; height:20px; flex:none; }
+.profile-actions { margin-top:16px; flex-wrap:wrap; }
+#profile-delete { color:var(--danger); background:#fff3ee; }
+.profile-panel button:disabled { cursor:default; opacity:.5; }
 .muted { color:var(--muted); font-size:13px; margin:8px 0 0; }
 .account-section { border-top:0; padding-top:20px; }
 .account-grid { display:grid; grid-template-columns:1fr 1fr; gap:17px; }
@@ -167,4 +175,19 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
   .data-row { grid-template-columns:minmax(0,1fr) auto; }
   .data-row .small-action,.data-row .status-text { grid-column:1/-1; justify-self:start; }
   footer { flex-wrap:wrap; font-size:10px; }
+}
+
+/* Compact launch inside Telegram. Keep the educational notice visible. */
+.mini-app .hero { display:block; padding:16px 0 8px; }
+.mini-app .hero-copy > :not(.hero-note), .mini-app .hero-panel { display:none; }
+.mini-app .hero-note { margin:0; }
+.mini-app .auth-section { padding-top:16px; }
+.mini-app .topbar { padding-top:env(safe-area-inset-top, 0px); }
+.mini-app main { padding-bottom:env(safe-area-inset-bottom, 0px); }
+.mini-app input { font-size:16px; }
+.mini-app .button { min-height:44px; }
+@media (max-width:380px) {
+  .mini-app .topbar { gap:8px; padding-inline:12px; }
+  .mini-app .demo-tag { white-space:normal; }
+  .mini-app .workspace-heading { flex-wrap:wrap; }
 }
