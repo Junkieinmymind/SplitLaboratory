@@ -30,9 +30,9 @@ SplitLab — учебный BNPL-симулятор по кейсу «Купи �
 ### CURRENT
 
 - Python 3.12 — .python-version и Docker.
-- requires-python в текущем pyproject.toml пока шире фактической среды; lock-файл резолвится для диапазона, указанного в uv.lock.
+- requires-python ограничивает среду Python 3.12.
 - FastAPI, Pydantic 2, Uvicorn.
-- SQLite и Tortoise ORM для demo_events в PR #10.
+- SQLite и Tortoise ORM для пользователей, кошельков, заказов, графиков, платежей, согласий и аудита.
 - uv и uv.lock.
 - Опциональные GigaChat/LangGraph, aiogram.
 - Статический HTML/CSS/JS frontend, раздаваемый FastAPI.

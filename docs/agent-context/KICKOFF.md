@@ -2,6 +2,8 @@
 
 Прочитайте [AGENTS.md](../../AGENTS.md), [карту команды](../TEAM_ROLES.md), [порядок работы](../TEAM_START.md), [общую память](README.md), [состояние](CURRENT_STATE.md) и [решения](DECISIONS.md). Сверьте назначение с последними комментариями в Issue.
 
+Для #38–#40 используй [карту команды](../TEAM_ROLES.md) и контракт [#41](https://github.com/Junkieinmymind/SplitLaboratory/pull/41). База этих трёх веток и PR — feature/personal-clock. Ниже приведены задачи предыдущей итерации.
+
 | Issue | Профиль | С чего начать |
 |---|---|---|
 | [#31](https://github.com/Junkieinmymind/SplitLaboratory/issues/31) | [Telegram UX](../../.github/agents/telegram-ux.agent.md) | Добавить /help и подсказку для неизвестной команды |

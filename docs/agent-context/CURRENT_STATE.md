@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> Последняя проверка: 13 декабря 2026 года. PR #20/#21/#23/#25/#27/#28/#29 объединены в main. PR #28 добавил authenticated frontend workspace; PR #29 — full API E2E и authenticated Docker restart smoke. Final PR CI #29: 81 pytest passed (1 warning), Ruff, node --check, wheel и Docker smoke успешны. Merge commit #29: e572a05950a7de352b71d8276d105b0cc714adbb. Post-merge main CI выполняется.
+> Срез PR #42 от 15 декабря 2026 года объединяет #30, #35, #36 и #37. См. [план](../ROADMAP.md), [запуск](../../README.md) и [бота](../TELEGRAM.md). Ниже сохранена история основной ветки до объединения.
 
 ## 1. Назначение продукта
 
@@ -111,8 +111,8 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 9. Известные ограничения и незакрытые пробелы
 
-- Reminder Agent core и pending reminder persistence находятся в main после PR #20/#23; owner-scoped read API — после PR #27. PR #28 добавляет отображение reminders в UI; создание/trigger, scheduler и delivery ещё отсутствуют.
-- Доменные таблицы/сервисы для virtual wallets, top-ups, orders, plans, installments, payments и ledger находятся в main после PR #21; C1 Auth — после PR #25; protected BNPL API v1 — после PR #27; authenticated UI — после PR #28. API E2E и Docker persistence checks интегрированы PR #29. Browser E2E через Chromium всё ещё не настроен.
+- API сверяет активные графики по UTC. Доставка в Telegram доступна по подписке в совместном режиме. Персональное управление датой остаётся в #41.
+- Доменные таблицы/сервисы для virtual wallets, top-ups, orders, plans, installments, payments и ledger находятся в main после PR #21; C1 Auth — после PR #25; protected BNPL API v1 — после PR #27; authenticated UI — после PR #28. API E2E и Docker persistence checks интегрированы PR #29. В #42 добавлена проверка Chrome через WebDriver с настоящим API.
 - В `main` 50 expected labels frozen, добавлены 9 boundary cases, evaluator сравнивает фактические ответы с эталоном; генератор больше не вызывает `calculate_limit`. CI подтвердил 59/59 rule-conformance.
 - Формула лимита — учебная эвристика, не банковская политика.
 - GigaChat и Telegram требуют credentials и не считаются live-проверенными только потому, что адаптеры присутствуют.
