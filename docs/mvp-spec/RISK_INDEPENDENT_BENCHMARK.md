@@ -3,7 +3,7 @@
 **Issue:** #3  
 **Owner:** Risk & Data Analyst  
 **Implementation branch:** `fix/priority-three-hardening`  
-**Status:** Frozen reference labels, executable evaluator and anti-circular tests are implemented in PR #18; CI passed on 5 Dec 2026. PR #18 remains open and unmerged.
+**Status:** Frozen reference labels, executable evaluator and anti-circular tests are implemented in PR #18; CI passed on 5 Dec 2026. PR #18 reached main through #15 and the integration chain in #1.
 
 ## Purpose and limitation
 
@@ -31,6 +31,22 @@ The reference arithmetic is separate from the application function and uses inte
 - `data/demo_cases_boundary.csv`: 9 boundary cases covering minimum limit, requested amount around the limit, rounding transitions, cap, and zero disposable income.
 
 Boundary scenario B05 was corrected during implementation: its expected limit is 10,100 RUB and requested amount is 10,050 RUB, so the expected decision is **approved**. The previous false label contradicted the documented formula.
+
+## Boundary decision table
+
+Source: [PR #17](https://github.com/Junkieinmymind/SplitLaboratory/pull/17), reconciled with the [frozen fixture](../../data/demo_cases_boundary.csv). Values are in RUB.
+
+| ID | Income | Expenses | Obligations | History | Request | D | B | L | Decision | Check |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---|---|
+| B01 | 5000 | 1500 | 160 | on_time | 1000 | 3340 | 1002 | 1000 | approve | exact minimum, req=limit |
+| B02 | 5000 | 1500 | 160 | on_time | 1001 | 3340 | 1002 | 1000 | reject | req 1 above limit |
+| B03 | 5000 | 1500 | 160 | on_time | 999 | 3340 | 1002 | 1000 | approve | req 1 below limit |
+| B04 | 44887 | 0 | 0 | no_history | 10000 | 44887 | 13466 | 10000 | approve | rounding transition (lower) |
+| B05 | 44890 | 0 | 0 | no_history | 10050 | 44890 | 13467 | 10100 | approve | rounding transition (upper) |
+| B06 | 100000 | 0 | 0 | on_time | 30000 | 100000 | 30000 | 30000 | approve | exact cap |
+| B07 | 99999 | 0 | 0 | on_time | 29950 | 99999 | 29999 | 29900 | reject | cap boundary (below) |
+| B08 | 10000 | 20000 | 5000 | on_time | 1000 | 0 | 0 | 0 | reject | negative D → minimum |
+| B09 | 3170 | 0 | 0 | on_time | 1000 | 3170 | 951 | 900 | reject | L=900 < 1000 minimum |
 
 ## Automated protections
 
