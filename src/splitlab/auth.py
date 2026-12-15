@@ -325,7 +325,7 @@ def create_auth_router(
         query = User.all()
         total = await query.count()
         items = await (
-            query.order_by("created_at")
+            query.order_by("created_at", "user_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

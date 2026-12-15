@@ -50,7 +50,7 @@ async def get_history_kind(user_id: str) -> str:
 
 async def get_active_overdue(user_id: str, *, using_db=None) -> bool:
     """Check only the trusted overdue state; never infer overdue from due_date."""
-    query = Installment.filter(plan__user_id=user_id, status="overdue")
+    query = Installment.filter(plan__user_id=user_id, plan__order__status="active", status="overdue")
     if using_db is not None:
         query = query.using_db(using_db)
     return await query.exists()

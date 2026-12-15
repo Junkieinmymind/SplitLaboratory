@@ -163,6 +163,12 @@ class WalletTopUpRequest(BaseModel):
     amount: str = Field(pattern=r"^(0|[1-9][0-9]{0,8})\.[0-9]{2}$")
     idempotency_key: str = Field(min_length=1, max_length=128)
 
+    @model_validator(mode="after")
+    def validate_topup(self):
+        if self.amount == "0.00" or not self.idempotency_key.strip():
+            raise ValueError("Top-ups require a positive amount and a non-blank key")
+        return self
+
 
 class UnderwritingApplicationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
