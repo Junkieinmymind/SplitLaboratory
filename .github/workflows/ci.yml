@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -30,7 +32,8 @@ jobs:
 
       - name: Inventory and compile all tracked Python modules
         run: |
-          git ls-files | sed 's/^/TRACKED /'
+          git diff --check HEAD^ HEAD
+          git ls-files -z -- "*.js" | xargs -0 -n1 node --check
           python -m compileall -q src tests scripts
 
       - name: Check Python 3.12 lockfile
@@ -52,7 +55,7 @@ jobs:
         run: uv run --locked --extra dev pytest
 
       - name: Test Telegram commands without credentials
-        run: uv run --locked --extra dev --extra telegram pytest tests/test_telegram_bot.py
+        run: uv run --locked --extra dev --extra telegram pytest tests/test_telegram_bot.py tests/test_telegram_access.py
 
       - name: Smoke-test local startup without .env
         run: |
@@ -64,9 +67,12 @@ jobs:
           curl -fsS 'http://127.0.0.1:8011/?source=telegram' | grep -q 'mini-app'
           curl -fsS -H 'Content-Type: application/json' -d '{"username":"demo_start","password":"offline fixture password"}' http://127.0.0.1:8011/api/v1/auth/register
 
+          python scripts/browser_smoke.py
+
       - name: All optional dependencies and frozen benchmarks
         run: |
           uv run --locked --all-extras pytest
+          uv run --locked --all-extras python -m splitlab.showcase
           uv run --locked --all-extras python scripts/evaluate_demo_data.py
 
       - name: Build wheel and verify packaged catalogue
@@ -76,7 +82,11 @@ jobs:
 
       - name: Build and smoke-test Docker image
         run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.telegram.yml config --quiet
           docker build --tag splitlab:test .
+          docker run --rm splitlab:test python -m splitlab.showcase
+          docker run --rm splitlab:test python -m splitlab --help
           docker volume create splitlab-smoke-data
           docker run --detach --name splitlab-smoke --publish 8000:8000 \
             --env AUTH_JWT_SECRET=splitlab-docker-smoke-secret-not-for-production-1234567890 \
@@ -110,4 +120,14 @@ jobs:
             exit 1
           fi
           python scripts/docker_smoke.py --verify-persistent
+
+      - name: Verify the loopback Compose launcher with no secrets
+        run: |
+          export SPLITLAB_PORT=8021
+          export COMPOSE_PROJECT_NAME=splitlab_ci_demo
+          trap 'docker compose down --volumes' EXIT
+          docker tag splitlab:test splitlab_ci_demo-splitlab:latest
+          docker compose up --no-build -d
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8021/api/health
+          curl -fsS -H 'Content-Type: application/json' -d '{"username":"compose_check","password":"testing demo credentials"}' http://127.0.0.1:8021/api/v1/auth/register
 

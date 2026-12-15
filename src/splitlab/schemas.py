@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
@@ -30,6 +30,13 @@ class SimulationRequest(BaseModel):
     late_days: list[StrictInt] = Field(
         default_factory=lambda: [0, 0, 0, 0], min_length=4, max_length=4
     )
+
+    @model_validator(mode="after")
+    def validate_calendar(self):
+        for index, delay in enumerate(self.late_days):
+            if self.first_payment_date > date.max - timedelta(days=7 * index + delay):
+                raise ValueError("Simulation exceeds the calendar range")
+        return self
 
     @field_validator("late_days")
     @classmethod

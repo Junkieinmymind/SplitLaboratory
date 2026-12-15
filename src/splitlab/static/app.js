@@ -28,6 +28,7 @@ class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  const requestSession = accessToken;
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (accessToken) headers.Authorization = "Bearer " + accessToken;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -41,6 +42,7 @@ async function request(path, options = {}) {
   try { payload = await response.json(); } catch {
     if (response.ok) throw new ApiError(0, "INVALID_RESPONSE", "Ответ не получен полностью. Повтори запрос.");
   }
+  if (requestSession && requestSession !== accessToken) throw new ApiError(401, "OLD_SESSION", "Сессия изменена.");
   if (!response.ok) {
     const error = payload.error || {};
     const code = error.code || "REQUEST_ERROR";
@@ -71,6 +73,7 @@ function showMessage(id, message, kind = "") {
   target.className = "form-message" + (kind ? " " + kind : "");
 }
 function errorText(error) {
+  if (error.code === "OLD_SESSION") return "";
   if (error.code === "AUTH_NOT_CONFIGURED") {
     return "Авторизация отключена на сервере. Настрой AUTH_JWT_SECRET (не менее 32 символов) в .env и перезапусти приложение.";
   }
@@ -107,6 +110,7 @@ function showWorkspace() {
   byId("user-name").textContent = currentUser.display_name || currentUser.username;
 }
 function clearSession() {
+  showMessage("tg-message", "");
   accessToken = null;
   currentUser = null;
   resetProfile();
@@ -123,7 +127,10 @@ function clearSession() {
   byId("installments-list").replaceChildren();
   byId("transactions-list").replaceChildren();
   byId("reminders-list").replaceChildren();
+  byId("payment-summary").replaceChildren();
   byId("wallet-balance").textContent = "—";
+  byId("user-name").textContent = "";
+  for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
   byId("selected-product").textContent = "Сначала выбери товар в каталоге выше.";
@@ -160,7 +167,7 @@ function statusLabel(status) {
 }
 function reminderStatusLabel(status) {
   const labels = {
-    pending: "Черновик, ожидает отправки",
+    pending: "Требует внимания",
     sent: "Отправлено",
     failed: "Не отправлено",
     cancelled: "Отменено"
@@ -368,6 +375,26 @@ function renderDecision(data) {
     card.append(node("p", "small-muted", "Заказ и график сохранены в учебной базе. Пополнение кошелька и погашение выполняются отдельно."));
   }
 }
+async function loadSummary() {
+  const panel = byId("payment-summary");
+  const stats = await request("/users/me/summary");
+  panel.replaceChildren();
+  if (!stats.total) return;
+  const items = [
+    ["Оплачено", stats.paid + " из " + stats.total],
+    ["Осталось внести", rubles(stats.outstanding)],
+    [stats.overdue ? "Старейший долг" : "Ближайшая дата",
+      stats.next_due ? stats.next_due + " · " + rubles(stats.next_total) : "Всё оплачено"],
+    ["С просрочкой сейчас", stats.overdue],
+    ["Оплачено с задержкой", stats.paid_late]
+  ];
+  for (const [label, value] of items) {
+    const row = node("div", "summary-cell");
+    row.append(node("span", "data-subtitle", label), node("strong", "", String(value)));
+    panel.append(row);
+  }
+}
+
 async function loadWallet() {
   const wallet = await request("/wallets/me");
   byId("wallet-balance").textContent = rubles(wallet.balance);
@@ -468,11 +495,11 @@ async function loadTransactions() {
   });
 }
 async function loadReminders() {
-  const result = await request("/reminders?page=1&page_size=100");
+  const result = await request("/reminders?page=1&page_size=100&channel=inapp&status=pending");
   const container = byId("reminders-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
-    emptyState(container, "Сохранённых напоминаний пока нет. Автоматическое создание и отправка ещё не подключены.");
+    emptyState(container, "Нет просроченных платежей и взносов со сроком в ближайшие два дня.");
     return;
   }
   result.items.forEach((item) => {
@@ -488,7 +515,7 @@ async function loadReminders() {
 }
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
-    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()
+    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ]);
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
@@ -516,7 +543,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -530,13 +557,46 @@ async function enterWorkspace(token) {
     showMessage("auth-message", "");
     await Promise.all([loadProfile(), refreshWorkspace()]);
     const dateInput = document.querySelector('input[name="first_due_date"]');
-    const due = new Date();
-    due.setDate(due.getDate() + 7);
-    dateInput.value = new Date(due.getTime() - due.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    dateInput.value = defaultDueDate();
   } catch (error) {
     clearSession();
     showAuth(errorText(error));
   }
+}
+
+// The server verifies signed launch data. The URL flag only affects layout.
+let launchData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+if (launchData) {
+  history.replaceState(null, "", location.pathname + location.search);
+  byId("tg-login").hidden = false;
+  byId("tg-pair").hidden = false;
+}
+
+async function telegramAction(action) {
+  const login = action === "login";
+  const unlink = action === "unpair";
+  const message = login ? "auth-message" : "tg-message";
+  const button = byId("tg-" + action);
+  if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
+    "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
+  setButtonBusy(button, true, "Проверяем…");
+  try {
+    const result = await request(login ? "/auth/telegram" : "/users/me/telegram", {
+      method: unlink ? "DELETE" : "POST",
+      body: unlink ? undefined : JSON.stringify({ init_data: launchData })
+    });
+    launchData = null;
+    byId("tg-login").hidden = byId("tg-pair").hidden = true;
+    if (login) await enterWorkspace(result.access_token);
+    else showMessage(message, unlink ? "Привязка удалена." : "Telegram привязан. Для напоминаний отправь /notify боту.", "success");
+  } catch (error) {
+    showMessage(message, error.code === "TELEGRAM_NOT_LINKED" ?
+      "Войди с паролем и привяжи Telegram в профиле." :
+      "Проверь привязку и заново открой приложение из личного чата с ботом.", "error");
+  } finally { setButtonBusy(button, false); }
+}
+for (const action of ["login", "pair", "unpair"]) {
+  byId("tg-" + action).addEventListener("click", () => telegramAction(action));
 }
 
 byId("show-login").addEventListener("click", () => setAuthMode("login"));
@@ -588,8 +648,8 @@ byId("register-form").addEventListener("submit", async (event) => {
 
 byId("logout-button").addEventListener("click", () => {
   clearSession();
-  showAuth("Ты вышел из аккаунта.");
   setAuthMode("login");
+  showAuth("Ты вышел из аккаунта.");
 });
 byId("refresh-button").addEventListener("click", refreshWorkspace);
 
@@ -635,11 +695,11 @@ byId("limit-button").addEventListener("click", async () => {
     byId("decision-card").replaceChildren();
     byId("decision-card").append(node("span", "status-pill", "Предварительный расчёт"));
     byId("decision-card").append(node("div", "limit-number", rubles(result.available_limit)));
-    byId("decision-card").append(node("div", "result-meta", "Доступный учебный лимит"));
-    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
+    byId("decision-card").append(node("div", "result-meta", result.blocked_by_overdue ? "Расчётный лимит · покупки заблокированы" : "Доступный учебный лимит"));
+    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", ({no_history:"Платежей ещё нет",on_time:"Без задержек",late:"Были задержки"})[result.history_status] || result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
       const row = node("div", "metric-row");
       row.append(node("span", "", label));
-      row.append(node("b", "", typeof value === "string" && value.includes(".") ? rubles(value) : String(value)));
+      row.append(node("b", "", ["Свободный доход", "Базовый лимит"].includes(label) ? rubles(value) : String(value)));
       byId("decision-card").append(row);
     });
     byId("decision-card").append(node("p", "small-muted", result.notice));
@@ -685,17 +745,16 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
 });
 
-const dueDateInput = document.querySelector('input[name="first_due_date"]');
-if (dueDateInput) {
+function defaultDueDate() {
   const date = new Date();
-  date.setDate(date.getDate() + 7);
-  dueDateInput.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() + 7);
+  return date.toISOString().slice(0, 10);
 }
 setAuthMode("login");
 showAuth();

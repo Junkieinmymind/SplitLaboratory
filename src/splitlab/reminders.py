@@ -16,7 +16,7 @@ Design notes:
 * The upcoming window is an explicit caller-supplied parameter; the module does
   not invent a production value for it.
 * ``scheduled_for`` equals the injected ``now`` (normalized to UTC). This is a
-  provisional, deterministic default until Backend confirms the exact rule.
+  deterministic notification timestamp from the schedule reconciliation.
 * Identity of a reminder is ``(installment_id, kind, channel)``. The database
   ``UNIQUE(installment_id, kind, channel)`` constraint is owned by Backend; this
   module exposes the identity so callers can deduplicate before persisting.

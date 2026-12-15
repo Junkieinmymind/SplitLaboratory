@@ -133,7 +133,6 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
                     "existing_obligations": "10000.00",
                 },
                 "profile_storage_consent": False,
-                "first_due_date": "2026-12-20",
             },
         )
         assert application.status_code == 201, application.text
@@ -224,7 +223,6 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
                     "monthly_expenses": "35000.00",
                     "existing_obligations": "10000.00",
                 },
-                "first_due_date": "2026-12-20",
             },
         )
         assert blocked.status_code == 201, blocked.text
@@ -235,7 +233,8 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
 
         own_reminders = client.get("/api/v1/reminders", headers=headers)
         assert own_reminders.status_code == 200
-        assert own_reminders.json()["total"] == 0
+        assert own_reminders.json()["total"] == 1
+        assert own_reminders.json()["items"][0]["kind"] == "overdue"
 
 
 def test_money_boundary_rejects_json_numbers_and_supports_fractional_risk_inputs(tmp_path) -> None:
@@ -284,7 +283,6 @@ def test_application_reasons_expose_money_strings_not_internal_minor_units(tmp_p
                     "monthly_expenses": "35000.00",
                     "existing_obligations": "10000.00",
                 },
-                "first_due_date": "2026-12-20",
             },
         )
         assert response.status_code == 201, response.text
@@ -323,7 +321,6 @@ def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path)
                     "existing_obligations": "10000.00",
                 },
                 "profile_storage_consent": False,
-                "first_due_date": "2026-12-20",
             },
         )
         assert application.status_code == 201, application.text

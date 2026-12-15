@@ -1,8 +1,6 @@
 """Transactional domain services for the educational BNPL backend.
 
-This module deliberately has no public HTTP routes. The approved API contract
-requires authenticated, owner-scoped access; routes are added with the Auth
-stage rather than exposing account or payment data through unauthenticated IDs.
+The API authenticates account owners before calling these transactional services.
 All money values in this module are integer minor units (kopecks).
 """
 
@@ -14,6 +12,7 @@ from uuid import uuid4
 
 from tortoise.transactions import in_transaction
 
+from splitlab.timeline import close_alerts
 from splitlab.models import (
     Installment,
     Order,
@@ -493,6 +492,7 @@ async def pay_installment(
             update_fields=["status", "paid_at", "version", "updated_at"],
         )
 
+        await close_alerts(installment_id, connection)
         all_installments = (
             await Installment.filter(plan_id=plan.plan_id)
             .using_db(connection)

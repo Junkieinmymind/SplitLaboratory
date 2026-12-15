@@ -54,6 +54,7 @@
       </div>
       <div class="auth-layout">
         <div class="surface auth-card">
+          <button type="button" class="button button-dark" id="tg-login" hidden>Войти через привязанный Telegram</button>
           <div class="auth-tabs" role="tablist" aria-label="Авторизация">
             <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true">Войти</button>
             <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false">Регистрация</button>
@@ -74,8 +75,8 @@
         <div class="auth-aside">
           <span class="aside-number">01</span>
           <h3>Твой личный учебный кабинет</h3>
-          <p>В аккаунте доступны виртуальный кошелёк, история операций, график платежей и черновики напоминаний.</p>
-          <p class="small-muted">Для локального запуска должна быть настроена переменная <code>AUTH_JWT_SECRET</code> длиной не менее 32 символов.</p>
+          <p>В аккаунте доступны виртуальный кошелёк, история операций, график платежей и напоминания о платежах.</p>
+          <p class="small-muted">Используй вымышленное имя и отдельный учебный пароль.</p>
         </div>
       </div>
     </section>
@@ -106,6 +107,11 @@
           <p class="small-muted">Без отметки меняется только псевдоним. Удаление анкеты сохраняет заказы и историю платежей.</p>
           <p class="form-message" id="profile-message" role="status" aria-live="polite"></p>
         </form>
+        <div class="profile-actions">
+          <button class="button button-light" id="tg-pair" type="button" hidden>Привязать Telegram</button>
+          <button class="button button-light" id="tg-unpair" type="button">Отвязать Telegram</button>
+        </div>
+        <p id="tg-message" class="form-message" role="status"></p>
       </details>
 
       <section id="account" class="section account-section">
@@ -123,6 +129,7 @@
             <p class="small-muted">Действует учебный лимит пополнения, установленный сервером.</p>
           </form>
         </div>
+        <div class="summary-grid" id="payment-summary" aria-live="polite"></div>
         <p id="wallet-message" class="form-message" role="status" aria-live="polite"></p>
       </section>
 
@@ -173,7 +180,7 @@
       </section>
 
       <section class="section">
-        <div class="section-heading"><div><p class="eyebrow">05 / БУДЬ В КУРСЕ</p><h2>Напоминания</h2></div><p>Здесь показываются сохранённые черновики. Автоматическая отправка сообщений не включена.</p></div>
+        <div class="section-heading"><div><p class="eyebrow">05 / БУДЬ В КУРСЕ</p><h2>Напоминания</h2></div><p>Здесь видны просрочки и платежи со сроком в ближайшие два дня.</p></div>
         <div class="surface data-card">
           <div id="reminders-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем напоминания…</p></div>
         </div>

@@ -950,6 +950,7 @@ dependencies = [
     { name = "pwdlib", extra = ["argon2"] },
     { name = "pydantic" },
     { name = "pyjwt" },
+    { name = "python-dotenv" },
     { name = "tortoise-orm" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -960,7 +961,7 @@ ai = [
     { name = "langgraph" },
 ]
 dev = [
-    { name = "httpx" },
+    { name = "httpx2" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -973,13 +974,14 @@ requires-dist = [
     { name = "aiogram", marker = "extra == 'telegram'", specifier = ">=3.4,<4.0" },
     { name = "fastapi", specifier = ">=0.115,<1.0" },
     { name = "gigachat", marker = "extra == 'ai'", specifier = ">=0.2" },
-    { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
+    { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.16,<3" },
     { name = "langgraph", marker = "extra == 'ai'", specifier = ">=0.2" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.2.1,<1.0" },
     { name = "pydantic", specifier = ">=2.7,<3.0" },
     { name = "pyjwt", specifier = ">=2.10.1,<3.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
+    { name = "python-dotenv", specifier = ">=1.0,<2" },
     { name = "tortoise-orm", specifier = ">=1.1.9,<1.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1.0" },
 ]
