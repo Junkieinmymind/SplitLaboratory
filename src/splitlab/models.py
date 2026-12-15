@@ -387,3 +387,22 @@ class AuditLog(Model):
     class Meta:
         table = "audit_log"
         ordering = ["-created_at"]
+
+
+class TelegramLink(Model):
+    """The bot account is pseudonymised. No Telegram profile or chat history."""
+
+    identity = fields.CharField(max_length=64, primary_key=True)
+    user = fields.OneToOneField("models.User", related_name="telegram_link", on_delete=fields.CASCADE)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "telegram_links"
+
+
+class TelegramLaunch(Model):
+    signature = fields.CharField(max_length=64, primary_key=True)
+    used_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "telegram_launches"

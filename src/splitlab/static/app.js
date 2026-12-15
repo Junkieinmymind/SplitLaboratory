@@ -107,6 +107,7 @@ function showWorkspace() {
   byId("user-name").textContent = currentUser.display_name || currentUser.username;
 }
 function clearSession() {
+  showMessage("tg-message", "");
   accessToken = null;
   currentUser = null;
   resetProfile();
@@ -535,6 +536,41 @@ async function enterWorkspace(token) {
     clearSession();
     showAuth(errorText(error));
   }
+}
+
+// The server verifies signed launch data. The URL flag only affects layout.
+let launchData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+if (launchData) {
+  history.replaceState(null, "", location.pathname + location.search);
+  byId("tg-login").hidden = false;
+  byId("tg-pair").hidden = false;
+}
+
+async function telegramAction(action) {
+  const login = action === "login";
+  const unlink = action === "unpair";
+  const message = login ? "auth-message" : "tg-message";
+  const button = byId("tg-" + action);
+  if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
+    "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
+  setButtonBusy(button, true, "Проверяем…");
+  try {
+    const result = await request(login ? "/auth/telegram" : "/users/me/telegram", {
+      method: unlink ? "DELETE" : "POST",
+      body: unlink ? undefined : JSON.stringify({ init_data: launchData })
+    });
+    launchData = null;
+    byId("tg-login").hidden = byId("tg-pair").hidden = true;
+    if (login) await enterWorkspace(result.access_token);
+    else showMessage(message, unlink ? "Привязка удалена." : "Telegram привязан. Для напоминаний отправь /notify боту.", "success");
+  } catch (error) {
+    showMessage(message, error.code === "TELEGRAM_NOT_LINKED" ?
+      "Войди с паролем и привяжи Telegram в профиле." :
+      "Проверь привязку и заново открой приложение из личного чата с ботом.", "error");
+  } finally { setButtonBusy(button, false); }
+}
+for (const action of ["login", "pair", "unpair"]) {
+  byId("tg-" + action).addEventListener("click", () => telegramAction(action));
 }
 
 byId("show-login").addEventListener("click", () => setAuthMode("login"));

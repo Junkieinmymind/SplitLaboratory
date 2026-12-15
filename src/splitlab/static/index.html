@@ -54,6 +54,7 @@
       </div>
       <div class="auth-layout">
         <div class="surface auth-card">
+          <button type="button" class="button button-dark" id="tg-login" hidden>Войти через привязанный Telegram</button>
           <div class="auth-tabs" role="tablist" aria-label="Авторизация">
             <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true">Войти</button>
             <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false">Регистрация</button>
@@ -106,6 +107,11 @@
           <p class="small-muted">Без отметки меняется только псевдоним. Удаление анкеты сохраняет заказы и историю платежей.</p>
           <p class="form-message" id="profile-message" role="status" aria-live="polite"></p>
         </form>
+        <div class="profile-actions">
+          <button class="button button-light" id="tg-pair" type="button" hidden>Привязать Telegram</button>
+          <button class="button button-light" id="tg-unpair" type="button">Отвязать Telegram</button>
+        </div>
+        <p id="tg-message" class="form-message" role="status"></p>
       </details>
 
       <section id="account" class="section account-section">

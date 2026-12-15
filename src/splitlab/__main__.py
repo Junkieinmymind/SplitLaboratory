@@ -32,7 +32,10 @@ def main():
     if args.telegram:
         from splitlab.telegram_bot import create_bot
 
-        bot, dispatcher = create_bot(require_webapp=True)
+        from splitlab.telegram_delivery import Subscriptions
+
+        subscriptions = Subscriptions()
+        bot, dispatcher = create_bot(require_webapp=True, subscriptions=subscriptions)
         web_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
@@ -40,12 +43,14 @@ def main():
             async with bot.session, web_lifespan(application) as state:
                 await bot.get_me()
                 async with asyncio.TaskGroup() as group:
+                    notifications = group.create_task(subscriptions.run(bot))
                     polling = group.create_task(dispatcher.start_polling(
                         bot, handle_signals=False, close_bot_session=False
                     ))
                     try:
                         yield state
                     finally:
+                        notifications.cancel()
                         polling.cancel()
 
         app.router.lifespan_context = lifespan

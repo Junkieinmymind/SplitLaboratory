@@ -1,0 +1,52 @@
+"""Opt-in private notifications available only alongside the running web app."""
+
+import asyncio
+import logging
+
+from splitlab.models import Reminder, TelegramLink
+from splitlab.telegram_access import fingerprint
+from splitlab.timeline import refresh_schedule
+
+logger = logging.getLogger(__name__)
+
+
+class Subscriptions:
+    def __init__(self):
+        # A restart is a fresh opt-in. Do not retain raw chat identifiers in SQLite.
+        self.chats = {}
+
+    async def subscribe(self, bot, chat_id):
+        identity = fingerprint(bot.token, chat_id)
+        link = await TelegramLink.filter(identity=identity, user__is_active=True, user__role="user").first()
+        if not link:
+            return False
+        self.chats.setdefault(chat_id, (link.user_id, link.created_at, set()))
+        return True
+
+    async def tick(self, bot):
+        for chat_id, subscription in list(self.chats.items()):
+            owner, created, delivered = subscription
+            try:
+                link = await TelegramLink.filter(
+                    identity=fingerprint(bot.token, chat_id), user_id=owner,
+                    user__is_active=True, user__role="user", created_at=created,
+                ).first()
+                if not link:
+                    self.chats.pop(chat_id, None)
+                    continue
+                await refresh_schedule(owner)
+                alerts = await Reminder.filter(user_id=owner, status="pending", channel="inapp")
+                delivered.intersection_update(item.reminder_id for item in alerts)
+                for item in alerts:
+                    if self.chats.get(chat_id) is not subscription:
+                        break
+                    if item.reminder_id not in delivered:
+                        await bot.send_message(chat_id, item.message_text)
+                        delivered.add(item.reminder_id)
+            except Exception:
+                logger.warning("Notification unavailable. Retrying at the next interval.")
+
+    async def run(self, bot):
+        while True:
+            await self.tick(bot)
+            await asyncio.sleep(60)

@@ -1,0 +1,97 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import time
+from dataclasses import replace
+from unittest.mock import AsyncMock
+from urllib.parse import urlencode
+
+import pytest
+from fastapi.testclient import TestClient
+
+from splitlab import api
+from splitlab.telegram_delivery import Subscriptions
+
+TOKEN = "123456:offline_fixture"
+
+
+def signed(nonce, age=0):
+    fields = {
+        "query_id": nonce, "auth_date": str(int(time.time()) - age),
+        "user": json.dumps({"id": 123, "first_name": "Demo", "is_bot": False}),
+    }
+    text = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+    key = hmac.digest(b"WebAppData", TOKEN.encode(), hashlib.sha256)
+    fields["hash"] = hmac.digest(key, text.encode(), hashlib.sha256).hex()
+    return {"init_data": urlencode(fields)}
+
+
+def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
+    pytest.importorskip("aiogram")
+    monkeypatch.setattr(api, "settings", replace(api.settings, telegram_bot_token=TOKEN))
+    with TestClient(api.create_app(tmp_path / "pair.sqlite3", auth_secret_key="a"*48)) as c:
+        pair = "/api/v1/users/me/telegram"
+        login = "/api/v1/auth/telegram"
+        body = {"username": "demo_owner", "password": "synthetic password"}
+        assert c.post("/api/v1/auth/register", json=body).status_code == 201
+        token = c.post("/api/v1/auth/login", json=body).json()["access_token"]
+        h = {"Authorization": f"Bearer {token}"}
+        launch = signed("a")
+        assert c.post(pair, json=launch).status_code == 401
+        assert c.post(pair, headers=h, json=signed("expired", 600)).status_code == 400
+        assert c.post(pair, headers=h, json={"init_data": "bad"}).status_code == 400
+        assert c.post(login, json=launch).status_code == 400
+        assert c.post(pair, headers=h, json=launch).status_code == 200
+        assert c.post(login, json=launch).status_code == 409
+        jwt = c.post(login, json=signed("b")).json()["access_token"]
+        assert c.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + jwt}).json()["username"] == "demo_owner"
+        from datetime import UTC, datetime
+
+        result = c.post("/api/v1/underwriting/applications", headers=h, json={
+            "product_id": "headphones", "first_due_date": datetime.now(UTC).date().isoformat(),
+            "profile": {"income": "90000.00", "monthly_expenses": "35000.00", "existing_obligations": "0.00"},
+        })
+        assert result.status_code == 201
+        bot = AsyncMock()
+        bot.token = TOKEN
+        subscribers = Subscriptions()
+        # Run in the application's async context through a test-only route.
+        @c.app.get("/test-delivery")
+        async def deliver():
+            assert not await subscribers.subscribe(bot, 999)
+            assert await subscribers.subscribe(bot, 123)
+            await subscribers.tick(bot)
+            await subscribers.tick(bot)
+            return True
+
+        assert c.get("/test-delivery").json()
+        bot.send_message.assert_awaited_once()
+        assert c.delete(pair, headers=h).status_code == 200
+        assert c.post(login, json=signed("c")).status_code == 400
+
+
+def test_private_tour_and_project():
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import Message, Update
+
+    from splitlab.telegram_bot import build_dispatcher
+
+    async def dispatch(answer):
+        dispatcher = build_dispatcher()
+        async with aiogram.Bot(TOKEN) as bot:
+            for index, command in enumerate(["tour", "next", "progress", "reset", "project", "stop"]):
+                update = Update.model_validate({"update_id": index, "message": {
+                    "message_id": index + 1, "date": 1700000000, "text": "/" + command,
+                    "chat": {"id": 123, "type": "private"},
+                    "from": {"id": 123, "is_bot": False, "first_name": "Demo"},
+                }})
+                await dispatcher.feed_update(bot, update)
+        replies = [call.args[0] for call in answer.await_args_list]
+        assert all(f"{n}/7" in replies[i] for i, n in enumerate([1, 2, 2, 1]))
+        assert "/actions" in replies[4] and "запуск" in replies[5]
+
+    with pytest.MonkeyPatch.context() as patch:
+        answer = AsyncMock()
+        patch.setattr(Message, "answer", answer)
+        asyncio.run(dispatch(answer))
