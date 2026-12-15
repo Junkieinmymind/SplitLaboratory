@@ -1,4 +1,3 @@
-
 from fastapi.testclient import TestClient
 
 from splitlab.api import create_app
@@ -60,6 +59,8 @@ def test_legacy_bnpl_smoke_flow_and_event_history(tmp_path):
         }
 
     with TestClient(create_app(database_path)) as restarted_client:
+        assert restarted_client.get("/api/health").json()["status"] == "ok"
+        assert restarted_client.get("/api/products").json() == products
         assert restarted_client.get("/api/metrics").json() == {
             "assessments": 1,
             "simulations": 1,

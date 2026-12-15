@@ -1,5 +1,6 @@
 # SplitLab — instructions for GitHub Copilot
 
+- Use docs/TEAM_ROLES.md and docs/TEAM_START.md for ownership and review. Use frontend.agent.md for the web and telegram-ux.agent.md for the bot. Branch from main and open PRs against main.
 - Read the root AGENTS.md first. Then read docs/agent-context/README.md, CURRENT_STATE.md, DECISIONS.md, the plan for the assigned Issue, and the Issue itself.
 - Treat repository memory as shared project context, not as a substitute for checking current code, Issues, PRs, and CI.
 - Use only synthetic examples and fictional products. Never add secrets, credentials, real customer data, or financial application records.

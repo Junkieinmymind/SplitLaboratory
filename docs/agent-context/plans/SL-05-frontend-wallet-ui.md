@@ -1,29 +1,28 @@
-# План SL-05 — Frontend / Telegram UX: баланс, график и уведомления
+# План SL-05 — Frontend: баланс, график и уведомления
 
-- Человек-владелец: @LirikaLis
-- AI-профиль: `.github/agents/frontend-telegram-ux.agent.md`
-- GitHub Issue: [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5)
-- Статус плана: целевой API-контракт зафиксирован в `docs/mvp-spec/API.md`; необходимые wallet/order/reminder endpoints ещё не реализованы в runtime.
+- Текущий ответственный за поддержку веба после закрытия #5: @susejjj
+- AI-профиль: .github/agents/frontend.agent.md
+- GitHub Issue: https://github.com/Junkieinmymind/SplitLaboratory/issues/5
+- Статус: backend endpoints auth, wallet, catalog, underwriting, orders, installments, payments и reminder reads объединены в main через PR #21/#23/#25/#27. UI-интеграция реализована и объединена в main через PR #28 (merge commit 151b10e812d80f25a04f96f32724620a182f6e00); push и PR CI прошли.
 
 ## Цель
 
 Показать пользователю учебный баланс, выбранную покупку, четыре платежа, журнал операций и нейтральное напоминание о сроке/просрочке.
 
-## Текущая архитектура
+## Реализация в текущей ветке
 
-Сейчас статический HTML/CSS/JS находится в `src/splitlab/static/` и раздаётся FastAPI. Vite/Nginx пока не внедрены; не добавлять их в рамках Issue #5 без отдельного согласованного Issue.
-
-## Реализация
-
-1. Использовать endpoints/DTO из `docs/mvp-spec/API.md`; не изобретать параллельные имена и поля.
-2. Развивать текущий static HTML/CSS/JS frontend; React/Vite остаётся отложенным.
-3. Реализовать loading, empty, validation_error, server_error, unauthorized/forbidden и success states.
-4. Проверить адаптивность и доступность, включая клавиатуру и ширину 360px.
-5. Пока backend-модули не реализованы, не выдавать mock-данные за реальные ответы API; работать с макетами и контрактными fixture, явно обозначая их как тестовые.
+1. Развивать текущий static HTML/CSS/JS frontend; React/Vite и Nginx не внедряются в рамках Issue #5.
+2. Использовать фактические runtime endpoints из src/splitlab/auth.py, src/splitlab/bnpl_api.py и DTO из src/splitlab/schemas.py.
+3. Реализовать регистрацию/вход, просмотр виртуального кошелька, идемпотентное пополнение, каталог, transient synthetic profile, заявку/решение, историю покупок, график, ручное учебное погашение, историю операций и чтение сохранённых reminder drafts.
+4. Реализовать loading/empty/success/validation/server/unauthorized/forbidden states.
+5. Не хранить bearer token и финансовый профиль в localStorage/sessionStorage/cookies/URL. Токен живёт только в памяти вкладки. Профиль передаётся с profile_storage_consent=false и не сохраняется сервером.
+6. Напоминания только читаются из backend. Не имитировать их генерацию, scheduler, доставку Telegram или реальные уведомления.
+7. Добавить smoke проверки статических frontend assets и их соответствия API-контракту.
 
 ## Ограничения
 
-- Не хранить суммы/доходы/обязательства в localStorage, cookies или URL.
+- Не хранить суммы/доходы/обязательства в браузерных хранилищах, cookies или URL.
 - Не дублировать риск-формулу на клиенте.
 - Не имитировать реальные списания или отправку платежей.
-- Для ещё не реализованных endpoints использовать только явно обозначенные контрактные fixtures; не объявлять их реальным API и не блокировать работу ожиданием повторного согласования целевого контракта.
+- Backend возвращает денежные значения в строковом формате с двумя знаками после запятой.
+- Для локального запуска auth требует AUTH_JWT_SECRET не менее 32 символов в .env; небезопасный дефолтный секрет не задаётся.

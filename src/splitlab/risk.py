@@ -84,3 +84,86 @@ def calculate_limit(
         approved=approved,
         reason_code=reason,
     )
+
+
+MINIMUM_LIMIT_MINOR = 100_000
+MAXIMUM_LIMIT_MINOR = 3_000_000
+ROUNDING_UNIT_MINOR = 10_000
+
+
+@dataclass(frozen=True)
+class RiskDecisionMinor:
+    """Risk result with every monetary field expressed in integer kopecks."""
+
+    disposable_income_minor: int
+    baseline_limit_minor: int
+    history_multiplier: str
+    approved_limit_minor: int
+    requested_amount_minor: int
+    approved: bool
+    reason_code: str
+
+    def to_dict(self) -> dict[str, int | str | bool]:
+        return asdict(self)
+
+
+def calculate_limit_minor(
+    income_minor: int,
+    monthly_expenses_minor: int,
+    existing_obligations_minor: int,
+    history: History,
+    requested_amount_minor: int,
+) -> RiskDecisionMinor:
+    """Calculate a demo spending limit with integer kopecks and Decimal rules.
+
+    This is the v1 money boundary. The original whole-RUB calculate_limit
+    remains unchanged for the legacy API and frozen independent benchmark.
+    """
+    values = (
+        income_minor,
+        monthly_expenses_minor,
+        existing_obligations_minor,
+        requested_amount_minor,
+    )
+    if any(type(value) is not int or value < 0 for value in values):
+        raise ValueError("All monetary values must be non-negative integer minor units")
+    if requested_amount_minor == 0:
+        raise ValueError("requested_amount_minor must be greater than zero")
+    if history not in MULTIPLIERS:
+        raise ValueError(f"Unknown history status: {history}")
+
+    disposable = max(income_minor - monthly_expenses_minor - existing_obligations_minor, 0)
+    baseline = min(
+        int(
+            (Decimal(disposable) * AFFORDABILITY_SHARE).to_integral_value(
+                rounding=ROUND_FLOOR
+            )
+        ),
+        MAXIMUM_LIMIT_MINOR,
+    )
+    raw_limit = Decimal(baseline) * MULTIPLIERS[history]
+    rounded_limit = int(
+        (raw_limit / Decimal(ROUNDING_UNIT_MINOR)).to_integral_value(
+            rounding=ROUND_FLOOR
+        )
+    ) * ROUNDING_UNIT_MINOR
+
+    if rounded_limit < MINIMUM_LIMIT_MINOR:
+        approved = False
+        reason = "limit_below_minimum"
+    elif requested_amount_minor > rounded_limit:
+        approved = False
+        reason = "requested_amount_exceeds_limit"
+    else:
+        approved = True
+        reason = "approved"
+
+    return RiskDecisionMinor(
+        disposable_income_minor=disposable,
+        baseline_limit_minor=baseline,
+        history_multiplier=str(MULTIPLIERS[history]),
+        approved_limit_minor=rounded_limit,
+        requested_amount_minor=requested_amount_minor,
+        approved=approved,
+        reason_code=reason,
+    )
