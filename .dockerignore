@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+.venv
+.splitlab
+*.sqlite3*
+__pycache__
+dist
+build

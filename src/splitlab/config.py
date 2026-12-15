@@ -16,12 +16,19 @@ class Settings:
     gigachat_base_url: str
     gigachat_ca_bundle_file: str | None
     telegram_bot_token: str | None
+    auth_jwt_secret: str | None
+    auth_token_ttl_minutes: int
+    wallet_max_topup_minor: int
+    app_env: str
 
     @classmethod
     def from_env(cls) -> Settings:
         credentials = os.getenv("GIGACHAT_CREDENTIALS", "").strip()
         ca_bundle = os.getenv("GIGACHAT_CA_BUNDLE_FILE", "").strip()
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        jwt_secret = os.getenv("AUTH_JWT_SECRET", "").strip()
+        token_ttl = int(os.getenv("AUTH_TOKEN_TTL_MINUTES", "60"))
+        wallet_max_topup_minor = int(os.getenv("WALLET_MAX_TOPUP_MINOR", "10000000"))
         return cls(
             database_path=Path(
                 os.getenv("SPLITLAB_DB_PATH", ".splitlab/events.sqlite3")
@@ -34,6 +41,10 @@ class Settings:
             ),
             gigachat_ca_bundle_file=ca_bundle or None,
             telegram_bot_token=bot_token or None,
+            auth_jwt_secret=jwt_secret or None,
+            auth_token_ttl_minutes=token_ttl,
+            wallet_max_topup_minor=wallet_max_topup_minor,
+            app_env=os.getenv("SPLITLAB_ENV", "development").strip().lower(),
         )
 
 

@@ -58,7 +58,11 @@ HTTP 201 для underwriting application означает, что заявка �
 | GET /api/v1/admin/users | admin | список demo-учётных записей |
 | PATCH /api/v1/admin/users/{user_id} | admin | отключение учётной записи; version и audit обязательны |
 
-Рекомендация источника — PyJWT + pwdlib/Argon2; текущие зависимости не содержат их. Добавить только при реализации Auth Issue/этапа, вместе с пересчётом uv.lock и тестами. Password никогда не возвращается. Роль считывается из БД на каждый защищённый запрос.
+Реализация C1 (PR #25, merged 12.12.2026): PyJWT + pwdlib/Argon2; пароль хранится только как Argon2 hash и никогда не возвращается. JWT использует фиксированный HS256, issuer splitlab, обязательные claims sub/iss/iat/exp/jti и настраиваемый TTL (по умолчанию 60 минут). Секрет AUTH_JWT_SECRET берётся только из environment/secret store, минимум 32 символа; default key отсутствует. Без секрета локальные auth endpoints отвечают 503, а SPLITLAB_ENV=production|prod|public запрещает запуск приложения.
+
+Регистрация принимает username, password (12–128 символов) и необязательный display_name; username нормализуется в lowercase, role всегда user, вместе с учётной записью создаётся пустой виртуальный wallet. Администратор создаётся только оператором через uv run --locked python scripts/seed_demo_admin.py; публичного admin registration нет. Роль и active flag перечитываются из БД на каждом защищённом запросе. PATCH profile требует optimistic version. Admin disable требует version, не позволяет отключить самого себя и пишет audit_log в той же транзакции.
+
+C2 реализован в API v1: PATCH /api/v1/users/me принимает profile_storage_consent и синтетический профиль; consent=true создаёт/обновляет demo_profiles, consent=false удаляет профиль. Аудит содержит только факт изменения согласия, не I/E/O. POST /api/v1/underwriting/applications также сохраняет переданный профиль только при profile_storage_consent=true.
 
 ## 4. Синтетический профиль — APPROVED C2
 
@@ -76,7 +80,7 @@ HTTP 201 для underwriting application означает, что заявка �
 | GET /api/v1/wallets/me/transactions | user | свой ledger; фильтр kind, сортировка created_at desc |
 | POST /api/v1/wallets/me/topup | user | учебное пополнение с ограничением суммы и idempotency_key |
 
-Пополнение — виртуальное демо-действие, не платёжная интеграция. Ledger insert и обновление баланса — одна транзакция. Максимальная сумма topup должна задаваться конфигурацией и проверяться backend.
+Реализовано в v1. Пополнение — виртуальное демо-действие, не платёжная интеграция. Ledger insert и обновление баланса — одна транзакция, Idempotency-Key не допускает дублей. WALLET_MAX_TOPUP_MINOR задаёт верхний предел (по умолчанию 10 000 000 копеек = 100 000.00 RUB).
 
 ## 6. Каталог
 
@@ -87,7 +91,7 @@ HTTP 201 для underwriting application означает, что заявка �
 | POST /api/v1/admin/products | admin | создать вымышленный товар |
 | PATCH /api/v1/admin/products/{product_id} | admin | изменить поля или архивировать через is_active |
 
-Цена товара в заявке фиксируется snapshot-значением.
+Реализовано в v1. Цена товара в заявке фиксируется snapshot-значением; изменение товара не переписывает уже созданные заявки/заказы. Риск-параметры доступны администратору только через GET /api/v1/admin/risk-rules, запись через API отсутствует.
 
 ## 7. Лимит, заявка и решение
 
@@ -112,9 +116,9 @@ HTTP 201 для underwriting application означает, что заявка �
 
 Если согласие на сохранение ранее получено, профиль может быть загружен из demo_profiles; в противном случае поля profile используются только для текущего запроса. Для активного хранения нужен явный opt-in.
 
-Ответ включает application, decision, reasons, explanation и при одобрении order/plan/installments. При отказе заявка может быть сохранена, но заказ и план не создаются. Формула берётся только из Risk Engine.
+Реализовано в v1. Внешние money values — строки с двумя знаками, внутри используется integer kopecks. Новый calculate_limit_minor следует формуле в minor units; legacy calculate_limit и /api/assess сохранены без изменений. Ответ включает application, decision, reasons, explanation и при одобрении order/plan/installments. При отказе заявка сохраняется, но заказ и план не создаются.
 
-По утверждённому C5: active overdue возвращает rejected + reason OVERDUE_ACTIVE, без создания заказа и графика. Это не меняет числовую формулу лимита.
+Реализовано в v1. По утверждённому C5: active overdue возвращает rejected + reason OVERDUE_ACTIVE, без создания заказа и графика. Статус overdue читается только из доверенной БД и повторно проверяется внутри транзакции создания заявки. Дата в прошлом сама по себе не меняет статус. Это не меняет числовую формулу лимита.
 
 ## 8. Заказы, план и платежи
 
@@ -135,7 +139,7 @@ HTTP 201 для underwriting application означает, что заявка �
 - недостаточный баланс — 409 без частичных записей;
 - транзакция изменяет wallet, ledger, payment и installment атомарно.
 
-Автосписание, позднее погашение с пеней и виртуальные часы не считаются действующими endpoints до отдельного решения.
+Реализовано в v1: GET /api/v1/orders, GET /api/v1/payment-plans, GET /api/v1/installments, POST /api/v1/installments/{id}/pay и GET /api/v1/payments. Погашение берёт сумму и статус из БД, сверяет владельца и Idempotency-Key; wallet, ledger, payment и installment меняются атомарно. Автосписание, пени и виртуальные часы не реализованы.
 
 ## 9. Напоминания
 
@@ -144,7 +148,7 @@ HTTP 201 для underwriting application означает, что заявка �
 | GET /api/v1/reminders | user | собственные уведомления и их статусы |
 | GET /api/v1/reminders/{reminder_id} | user | одно уведомление |
 
-Reminder Agent определяет статус по согласованным данным Backend. API не позволяет клиенту подделывать due_date, сумму или статус. Telegram — дополнительный канал, который включается отдельно; тесты не отправляют реальные сообщения.
+Реализовано чтение собственных reminder-записей через GET /api/v1/reminders и GET /api/v1/reminders/{id}; owner scope проверяется на сервере. Reminder Agent определяет статусы по доверенным данным Backend; клиент не может подделать due_date, сумму или статус. Записи пока pending drafts: scheduler и доставка Telegram не реализованы, реальные сообщения не отправляются.
 
 ## 10. Административный контур
 
@@ -152,7 +156,7 @@ Reminder Agent определяет статус по согласованным
 
 | Метод/путь | Назначение |
 |---|---|
-| GET /api/v1/admin/risk-rules | разрешённые параметры и их версии |
+| GET /api/v1/admin/risk-rules | разрешённые параметры и их версии — read-only, реализовано в v1 |
 
 | POST /api/v1/admin/validation-runs | независимый прогон 50 сценариев |
 | GET /api/v1/admin/validation-runs | история прогонов |

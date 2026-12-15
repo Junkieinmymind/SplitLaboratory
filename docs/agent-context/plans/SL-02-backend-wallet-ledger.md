@@ -1,13 +1,9 @@
 # План SL-02 — Backend: учебные счета и журнал платежей
 
-- Человек-владелец: @Ksenia-chop
+- Человек-владелец: @KotesNaiomnik
 - AI-профиль: `.github/agents/backend-engineer.agent.md`
 - GitHub Issue: [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2)
-- Статус плана: целевой контракт утверждён Product Owner; runtime-реализация ещё не выполнена.
-
-## Контекст
-
-PR #10 вводит Tortoise ORM для `DemoEvent`; он остаётся открытым, но его код уже включён в `feature/agent-shared-memory`. Новые доменные сущности ещё не созданы. Целевые поля и инварианты зафиксированы в `docs/mvp-spec/DATABASE.md`, API-контракт — в `docs/mvp-spec/API.md`.
+- Статус плана — доменные модели, транзакции и API вошли в main через #21 и #27. Сверить критерии #2 с кодом и проверить оставшиеся вопросы миграции. Сортировка журнала вынесена в #33.
 
 ## Целевая модель для Issue #2
 
