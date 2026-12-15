@@ -4,7 +4,7 @@
 
 | Участник | Основной профиль | Задача | Ревью |
 |---|---|---|---|
-| @Junkieinmymind | [Telegram UX](../.github/agents/telegram-ux.agent.md) | [#42](https://github.com/Junkieinmymind/SplitLaboratory/pull/42) Запуск, бот и интеграция | @susejjj |
+| @Junkieinmymind | [Telegram UX](../.github/agents/telegram-ux.agent.md) | [#42](https://github.com/Junkieinmymind/SplitLaboratory/pull/42) Релиз принят. Проверить вход и уведомления на телефоне | @susejjj |
 | @susejjj | [Frontend](../.github/agents/frontend.agent.md) | [#39](https://github.com/Junkieinmymind/SplitLaboratory/issues/39) Управление датой | @Junkieinmymind |
 | @KotesNaiomnik | [Backend Engineer](../.github/agents/backend-engineer.agent.md) | [#38](https://github.com/Junkieinmymind/SplitLaboratory/issues/38) Персональные часы и API | @kraxmal123097 |
 | @kraxmal123097 | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) | [#40](https://github.com/Junkieinmymind/SplitLaboratory/issues/40) Границы дат и изоляция | @susejjj |

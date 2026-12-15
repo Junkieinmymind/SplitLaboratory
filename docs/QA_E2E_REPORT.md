@@ -2,6 +2,8 @@
 
 **Merged in PR #29:** e572a05950a7de352b71d8276d105b0cc714adbb.
 
+> Historical report for #29. Browser coverage was added in #42. See the [current project board](PROJECT_BOARD.md) and [test commands](ROADMAP.md).
+
 ## Runtime/API coverage
 
 - Auth: register/login, guest 401, bearer-protected user endpoints.

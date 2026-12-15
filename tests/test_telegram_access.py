@@ -97,6 +97,7 @@ def test_private_tour_and_project():
                 await dispatcher.feed_update(bot, update)
         replies = [call.args[0] for call in answer.await_args_list]
         assert all(f"{n}/7" in replies[i] for i, n in enumerate([1, 2, 2, 1]))
+        assert "main/docs/PROJECT_BOARD.md" in replies[4]
         assert "/actions" in replies[4] and "запуск" in replies[5]
 
     with pytest.MonkeyPatch.context() as patch:

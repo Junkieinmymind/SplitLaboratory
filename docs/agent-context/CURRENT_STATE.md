@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> Срез PR #42 от 15 декабря 2026 года объединяет #30, #35, #36 и #37. См. [план](../ROADMAP.md), [запуск](../../README.md) и [бота](../TELEGRAM.md). Ниже сохранена история основной ветки до объединения.
+> 16 декабря 2026 г. В main приняты #42 с #30, #35–#37, затем #19, #16 и #17. Актуальны [карта проекта](../PROJECT_BOARD.md), [план](../ROADMAP.md) и [инструкция запуска](../TELEGRAM.md). Ниже сохранена история предыдущих итераций.
 
 ## 1. Назначение продукта
 
@@ -152,7 +152,7 @@ PR #21 добавил доменные модели и сервисы для vir
 
 В PR #18 (`fix/priority-three-hardening`, был основан на PR #15) и последующем merge PR #15 объединены три ближайшие технические задачи:
 
-- QA/audit: DB-aware /api/health (SELECT 1 и HTTP 503 database_unavailable) и Docker HEALTHCHECK сохранены. PR #29 добавил TestClient restart persistence test для user/wallet/order/installments/payment/ledger и расширил black-box Docker smoke: auth, wallet top-up, underwriting, order, four installments, repayment, payment/ledger/reminder reads. После остановки и повторного запуска контейнера с тем же volume данные и idempotency подтверждаются. Final PR CI #29: 81 pytest passed, Ruff, node syntax, wheel, Docker build/health/smoke passed. Browser E2E через Chromium пока не покрыт; scheduler/delivery reminders остаются отдельным объёмом.
+- QA/audit: DB-aware /api/health (SELECT 1 и HTTP 503 database_unavailable) и Docker HEALTHCHECK сохранены. PR #29 добавил TestClient restart persistence test для user/wallet/order/installments/payment/ledger и расширил black-box Docker smoke: auth, wallet top-up, underwriting, order, four installments, repayment, payment/ledger/reminder reads. После остановки и повторного запуска контейнера с тем же volume данные и idempotency подтверждаются. Final PR CI #29: 81 pytest passed, Ruff, node syntax, wheel, Docker build/health/smoke passed. В #42 добавлены Chrome E2E и проверка уведомлений по подписке.
 - Independent Risk benchmark: 50 frozen cases + 9 boundary cases, expected reason codes, генератор только входных данных, evaluator только сравнивает actual с frozen expected, AST guard запрещает circular generation. B05 исправлен: 10 050 ₽ при лимите 10 100 ₽ — approved. Финальный CI подтверждает 59/59 rule-conformance; это не predictive accuracy.
 - Python 3.12: `requires-python = ">=3.12,<3.13"`, Ruff `py312`, uv.lock с `requires-python = "==3.12.*"`; CI использует pinned uv 0.13.10 и `uv lock --check`.
 

@@ -8,6 +8,8 @@
 
 [Карта проекта, зависимости и журнал изменений](docs/PROJECT_BOARD.md)
 
+[Открыть SplitLab](https://splitlab-production.up.railway.app/) · [Бот в Telegram](https://t.me/SplitLaboratoryDemoBot) · [Результаты аудита](docs/AUDIT.md)
+
 ## Что уже реализовано
 
 - Веб-интерфейс (static HTML/CSS/JS): авторизация, виртуальный кошелёк, каталог, заявка и решение, история заказов, график из четырёх платежей, учебное погашение, ledger history и сводка взносов и актуальные напоминания.
