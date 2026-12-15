@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from splitlab.models import Installment, Reminder
@@ -25,8 +26,8 @@ async def sync_schedule(user_id: str, connection, *, now=None):
     """Run inside the transaction that changes the schedule."""
     moment = now or await business_now(user_id, connection)
     due = await Installment.filter(
-        plan__user_id=user_id, status__in=["pending", "overdue"],
-        due_date__lte=moment.date() + timedelta(days=2),
+        Q(status="overdue") | Q(status="pending", due_date__lte=moment.date() + timedelta(days=2)),
+        plan__user_id=user_id,
     ).using_db(connection)
     if not due:
         return
