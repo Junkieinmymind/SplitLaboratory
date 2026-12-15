@@ -191,3 +191,8 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
   .mini-app .demo-tag { white-space:normal; }
   .mini-app .workspace-heading { flex-wrap:wrap; }
 }
+
+.form-grid .wide { grid-column:1/-1; }
+.summary-grid:not(:empty) { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:10px; margin-top:14px; }
+.summary-cell { display:grid; gap:5px; background:var(--white); border:1px solid var(--line); border-radius:14px; padding:16px; }
+.summary-cell strong { font-size:16px; overflow-wrap:anywhere; }

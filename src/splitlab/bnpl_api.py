@@ -56,6 +56,7 @@ from splitlab.underwriting import (
     RISK_CONFIG_SNAPSHOT,
     create_application_bundle,
     get_history_kind,
+    get_active_overdue,
 )
 from splitlab.risk import calculate_limit_minor
 from splitlab import timeline
@@ -228,6 +229,23 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
     async def synced_user(user: User = Depends(current_user_dependency)):
         await timeline.refresh_schedule(user.user_id)
         return user
+
+    @router.get("/users/me/summary")
+    async def payment_summary(user: User = Depends(synced_user)):
+        rows = await Installment.filter(plan__user_id=user.user_id).values_list(
+            "status", "amount_minor", "due_date"
+        )
+        open_rows = [(due, amount) for state, amount, due in rows if state in {"pending", "overdue"}]
+        next_due = min((due for due, _ in open_rows), default=None)
+        return {
+            "total": len(rows),
+            "paid": sum(state in {"paid", "paid_late"} for state, _, _ in rows),
+            "paid_late": sum(state == "paid_late" for state, _, _ in rows),
+            "overdue": sum(state == "overdue" for state, _, _ in rows),
+            "outstanding": format_money(sum(amount for _, amount in open_rows)),
+            "next_due": next_due,
+            "next_total": format_money(sum(amount for due, amount in open_rows if due == next_due)),
+        }
 
     @router.get("/wallets/me")
     async def wallet_me(user: User = Depends(current_user_dependency)):
@@ -506,6 +524,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                 )()
             )
         risk_profile = _risk_inputs(profile)
+        blocked = await get_active_overdue(user.user_id)
         history = await get_history_kind(user.user_id)
         decision = calculate_limit_minor(
             **risk_profile,
@@ -516,11 +535,13 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             "disposable_income": format_money(decision["disposable_income_minor"]),
             "baseline_limit": format_money(decision["baseline_limit_minor"]),
             "available_limit": format_money(decision["approved_limit_minor"]),
+            "blocked_by_overdue": blocked,
             "history_status": history,
             "history_multiplier": decision["history_multiplier"],
             "engine_version": ENGINE_VERSION,
             "ruleset_version": RULESET_VERSION,
-            "notice": "Лимит рассчитан по учебной эвристике и не является банковским решением.",
+            "notice": ("Покупки временно недоступны. Сначала погаси просроченный платёж."
+                       if blocked else "Учебный расчёт по доходу, расходам и истории платежей."),
         }
 
     @router.post("/underwriting/me/limit")

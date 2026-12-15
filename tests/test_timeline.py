@@ -33,6 +33,11 @@ def test_overdue_to_paid_late_without_sql(tmp_path, monkeypatch):
         assert c.get(alerts, headers=other).json()["total"] == 0
         now += timedelta(days=1)
         assert c.post(path, headers=h, json=body).json()["decision"]["reason_code"] == "OVERDUE_ACTIVE"
+        summary = "/api/v1/users/me/summary"
+        stats = c.get(summary, headers=h).json()
+        assert stats["overdue"] == 1 and stats["outstanding"] == "8000.00"
+        assert c.get(summary, headers=other).json()["total"] == 0
+        assert c.post("/api/v1/underwriting/me/limit", headers=h, json=profile).json()["blocked_by_overdue"]
         for _ in range(2):
             rows = c.get(alerts, headers=h).json()["items"]
             assert len(rows) == 1 and rows[0]["kind"] == "overdue"
@@ -51,4 +56,7 @@ def test_overdue_to_paid_late_without_sql(tmp_path, monkeypatch):
             path = "/api/v1/installments/" + part["installment_id"] + "/pay"
             assert c.post(path, headers=h | {"Idempotency-Key": part["installment_id"]}).status_code == 200
         assert c.get("/api/v1/wallets/me", headers=h).json()["balance"] == "0.00"
+        stats = c.get(summary, headers=h).json()
+        assert stats["paid_late"] == 1 and stats["paid"] == 4 and stats["next_due"] is None
+        assert stats["outstanding"] == "0.00"
         assert c.get("/api/v1/orders", headers=h).json()["items"][0]["status"] == "completed"

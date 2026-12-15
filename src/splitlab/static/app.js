@@ -28,6 +28,7 @@ class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  const requestSession = accessToken;
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (accessToken) headers.Authorization = "Bearer " + accessToken;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -41,6 +42,7 @@ async function request(path, options = {}) {
   try { payload = await response.json(); } catch {
     if (response.ok) throw new ApiError(0, "INVALID_RESPONSE", "Ответ не получен полностью. Повтори запрос.");
   }
+  if (requestSession && requestSession !== accessToken) throw new ApiError(401, "OLD_SESSION", "Сессия изменена.");
   if (!response.ok) {
     const error = payload.error || {};
     const code = error.code || "REQUEST_ERROR";
@@ -71,6 +73,7 @@ function showMessage(id, message, kind = "") {
   target.className = "form-message" + (kind ? " " + kind : "");
 }
 function errorText(error) {
+  if (error.code === "OLD_SESSION") return "";
   if (error.code === "AUTH_NOT_CONFIGURED") {
     return "Авторизация отключена на сервере. Настрой AUTH_JWT_SECRET (не менее 32 символов) в .env и перезапусти приложение.";
   }
@@ -124,7 +127,10 @@ function clearSession() {
   byId("installments-list").replaceChildren();
   byId("transactions-list").replaceChildren();
   byId("reminders-list").replaceChildren();
+  byId("payment-summary").replaceChildren();
   byId("wallet-balance").textContent = "—";
+  byId("user-name").textContent = "";
+  for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
   byId("selected-product").textContent = "Сначала выбери товар в каталоге выше.";
@@ -369,6 +375,26 @@ function renderDecision(data) {
     card.append(node("p", "small-muted", "Заказ и график сохранены в учебной базе. Пополнение кошелька и погашение выполняются отдельно."));
   }
 }
+async function loadSummary() {
+  const panel = byId("payment-summary");
+  const stats = await request("/users/me/summary");
+  panel.replaceChildren();
+  if (!stats.total) return;
+  const items = [
+    ["Оплачено", stats.paid + " из " + stats.total],
+    ["Осталось внести", rubles(stats.outstanding)],
+    [stats.overdue ? "Старейший долг" : "Ближайшая дата",
+      stats.next_due ? stats.next_due + " · " + rubles(stats.next_total) : "Всё оплачено"],
+    ["С просрочкой сейчас", stats.overdue],
+    ["Оплачено с задержкой", stats.paid_late]
+  ];
+  for (const [label, value] of items) {
+    const row = node("div", "summary-cell");
+    row.append(node("span", "data-subtitle", label), node("strong", "", String(value)));
+    panel.append(row);
+  }
+}
+
 async function loadWallet() {
   const wallet = await request("/wallets/me");
   byId("wallet-balance").textContent = rubles(wallet.balance);
@@ -489,7 +515,7 @@ async function loadReminders() {
 }
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
-    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()
+    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ]);
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
@@ -517,7 +543,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -669,11 +695,11 @@ byId("limit-button").addEventListener("click", async () => {
     byId("decision-card").replaceChildren();
     byId("decision-card").append(node("span", "status-pill", "Предварительный расчёт"));
     byId("decision-card").append(node("div", "limit-number", rubles(result.available_limit)));
-    byId("decision-card").append(node("div", "result-meta", "Доступный учебный лимит"));
-    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
+    byId("decision-card").append(node("div", "result-meta", result.blocked_by_overdue ? "Расчётный лимит · покупки заблокированы" : "Доступный учебный лимит"));
+    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", ({no_history:"Платежей ещё нет",on_time:"Без задержек",late:"Были задержки"})[result.history_status] || result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
       const row = node("div", "metric-row");
       row.append(node("span", "", label));
-      row.append(node("b", "", typeof value === "string" && value.includes(".") ? rubles(value) : String(value)));
+      row.append(node("b", "", ["Свободный доход", "Базовый лимит"].includes(label) ? rubles(value) : String(value)));
       byId("decision-card").append(row);
     });
     byId("decision-card").append(node("p", "small-muted", result.notice));
@@ -719,7 +745,7 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders()]);
+    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
