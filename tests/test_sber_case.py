@@ -31,3 +31,20 @@ def test_explanation_shape():
     assert not _single_sentence("Одобрено. Ещё одно предложение.")
     assert not _single_sentence("")
     assert _single_sentence("Вам доступно 1000.20 ₽.")
+
+
+def test_explanation_must_preserve_amounts_and_verdict():
+    from splitlab.explanations import _matches_template
+
+    template = template_explanation_minor(
+        calculate_limit_minor(9000000, 3500000, 1000000, "no_history", 800000).to_dict()
+    )
+    assert _matches_template(template.replace(".", ",", 1), template)
+    for wrong in (
+        template.replace("одобрена", "отклонена"),
+        template.replace("одобрена", "не одобрена"),
+        template.replace("8000.00", "800000"),
+        template.replace("8000.00", "10100.00").replace("доступно 10100.00", "доступно 8000.00"),
+        "Покупка одобрена.",
+    ):
+        assert not _matches_template(wrong, template)

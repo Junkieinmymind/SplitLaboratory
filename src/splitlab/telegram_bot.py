@@ -106,7 +106,7 @@ def build_dispatcher(url=None, subscriptions=None):
     async def project(message):
         await message.answer(
             "SplitLab · история изменений и фактические результаты проверок\n"
-            "https://github.com/Junkieinmymind/SplitLaboratory/pull/42\n"
+            "https://github.com/Junkieinmymind/SplitLaboratory/blob/main/docs/PROJECT_BOARD.md\n"
             "https://github.com/Junkieinmymind/SplitLaboratory/actions"
         )
 

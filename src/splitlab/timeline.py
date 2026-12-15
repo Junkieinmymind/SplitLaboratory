@@ -25,6 +25,9 @@ async def close_alerts(installment_id, connection, *, kind=None):
 async def sync_schedule(user_id: str, connection, *, now=None):
     """Run inside the transaction that changes the schedule."""
     moment = now or await business_now(user_id, connection)
+    await Reminder.filter(
+        user_id=user_id, status="pending", installment__plan__order__status="cancelled"
+    ).using_db(connection).update(status="cancelled", updated_at=datetime.now(UTC))
     due = await Installment.filter(
         Q(status="overdue") | Q(status="pending", due_date__lte=moment.date() + timedelta(days=2)),
         plan__user_id=user_id, plan__order__status="active",

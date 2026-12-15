@@ -17,7 +17,7 @@ let catalog = [];
 const paymentKeys = new Map();
 let topupRetry = null;
 let applicationRetry = null;
-let installmentPage = 1;
+const lists = new Map();
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -42,7 +42,7 @@ async function request(path, options = {}) {
   try { payload = await response.json(); } catch {
     if (response.ok) throw new ApiError(0, "INVALID_RESPONSE", "Ответ не получен полностью. Повтори запрос.");
   }
-  if (requestSession && requestSession !== accessToken) throw new ApiError(401, "OLD_SESSION", "Сессия изменена.");
+  if (requestSession !== accessToken) throw new ApiError(401, "OLD_SESSION", "Сессия изменена.");
   if (!response.ok) {
     const error = payload.error || {};
     const code = error.code || "REQUEST_ERROR";
@@ -116,7 +116,7 @@ function clearSession() {
   resetProfile();
   paymentKeys.clear();
   applicationRetry = null;
-  installmentPage = 1;
+  lists.clear();
   topupRetry = null;
   byId("login-form").reset();
   byId("register-form").reset();
@@ -181,10 +181,10 @@ function renderProducts() {
     emptyState(container, "В каталоге пока нет доступных товаров.");
     return;
   }
-  const icons = ["🎧", "⌨️", "🖥️", "📚", "🎒", "⌚"];
-  catalog.forEach((product, index) => {
+  const icons = {headphones:"🎧", keyboard:"⌨️", monitor:"🖥️", books:"📚", backpack:"🎒"};
+  catalog.forEach((product) => {
     const card = node("article", "product-card");
-    card.append(node("div", "product-icon", icons[index % icons.length]));
+    card.append(node("div", "product-icon", icons[product.product_id] || "📦"));
     card.append(node("div", "product-category", product.category));
     card.append(node("h3", "product-name", product.name));
     card.append(node("p", "product-description", product.description || "Учебный товар из синтетического каталога."));
@@ -346,9 +346,10 @@ function renderDecision(data) {
   const limit = node("div", "limit-number", rubles(decision.limit || "0.00"));
   card.append(limit);
   card.append(node("div", "result-meta", "Учебный лимит"));
+  const productId = data.application?.product_id || byId("selected-product-id").value;
   const facts = [
     ["Решение", statusLabel(decision.status || data.status || "pending")],
-    ["Товар", (data.product && data.product.name) || (catalog.find((p) => p.product_id === byId("selected-product-id").value) || {}).name || "—"],
+    ["Товар", (data.product && data.product.name) || data.order?.product?.name || catalog.find(p => p.product_id === productId)?.name || productId || "—"],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
     ["Источник объяснения", data.explanation_source || decision.explanation_source || "template"]
   ];
@@ -400,13 +401,60 @@ async function loadWallet() {
   byId("wallet-balance").textContent = rubles(wallet.balance);
   byId("wallet-notice").textContent = wallet.notice || "Виртуальные средства · не реальные деньги";
 }
-async function loadProducts() {
-  const result = await request("/products?page=1&page_size=100");
+// Keep the last successful page visible while a request is pending or fails.
+function pagedList(id, label, endpoint, size, render) {
+  return async function load(page = lists.get(id)?.page || 1, focus = false) {
+    const state = {page: lists.get(id)?.page || 1};
+    lists.set(id, state);
+    const separator = endpoint.includes("?") ? "&" : "?";
+    let result;
+    try {
+      result = await request(endpoint + separator + "page=" + page + "&page_size=" + size);
+    } catch (error) {
+      if (lists.get(id) !== state) return;
+      throw error;
+    }
+    if (lists.get(id) !== state) return;
+    const pages = Math.ceil(result.total / (result.page_size || size));
+    if (page > 1 && !result.items.length) return load(1, focus);
+    state.page = result.page || page;
+    const container = byId(id);
+    render(result);
+    if (pages > 1) {
+      const nav = node("nav", "data-row");
+      nav.setAttribute("aria-label", label);
+      const note = node("span", "form-message error");
+      note.setAttribute("role", "alert");
+      const go = (text, target) => {
+        const button = node("button", "small-action", text);
+        button.type = "button";
+        button.disabled = target < 1 || target > pages;
+        button.addEventListener("click", async () => {
+          note.textContent = "";
+          try {
+            await load(target, true);
+          } catch (error) {
+            note.textContent = errorText(error);
+          }
+        });
+        return button;
+      };
+      nav.append(go("Назад", state.page - 1), node("span", "", state.page + " / " + pages),
+        go("Далее", state.page + 1));
+      container.append(nav, note);
+    }
+    if (focus) {
+      container.tabIndex = -1;
+      container.focus();
+    }
+  };
+}
+
+const loadProducts = pagedList("products", "Каталог", "/products", 100, (result) => {
   catalog = result.items || [];
   renderProducts();
-}
-async function loadOrders() {
-  const result = await request("/orders?page=1&page_size=100");
+});
+const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (result) => {
   const container = byId("orders-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -427,10 +475,8 @@ async function loadOrders() {
     row.append(node("strong", "data-amount", rubles(item.total)));
     container.append(row);
   });
-}
-async function loadInstallments(page = installmentPage) {
-  const result = await request("/installments?page=" + page + "&page_size=100");
-  installmentPage = page;
+});
+const loadInstallments = pagedList("installments-list", "Платежи", "/installments", 100, (result) => {
   const container = byId("installments-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -455,28 +501,8 @@ async function loadInstallments(page = installmentPage) {
     }
     container.append(row);
   });
-  if (result.total > result.page_size) {
-    const pages = Math.ceil(result.total / result.page_size);
-    const nav = node("div", "data-row");
-    const go = (label, target) => {
-      const button = node("button", "small-action", label);
-      button.type = "button";
-      button.disabled = target < 1 || target > pages;
-      button.addEventListener("click", async () => {
-        try {
-          await loadInstallments(target);
-        } catch (error) {
-          showMessage("wallet-message", errorText(error), "error");
-        }
-      });
-      return button;
-    };
-    nav.append(go("Назад", page - 1), node("span", "", page + " / " + pages), go("Далее", page + 1));
-    container.append(nav);
-  }
-}
-async function loadTransactions() {
-  const result = await request("/wallets/me/transactions?page=1&page_size=20");
+});
+const loadTransactions = pagedList("transactions-list", "Операции", "/wallets/me/transactions", 20, (result) => {
   const container = byId("transactions-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -493,9 +519,8 @@ async function loadTransactions() {
     row.append(node("strong", "data-amount " + (String(item.amount).startsWith("-") ? "negative" : "positive"), rubles(item.amount)));
     container.append(row);
   });
-}
-async function loadReminders() {
-  const result = await request("/reminders?page=1&page_size=100&channel=inapp&status=pending");
+});
+const loadReminders = pagedList("reminders-list", "Напоминания", "/reminders?channel=inapp&status=pending", 100, (result) => {
   const container = byId("reminders-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -512,7 +537,7 @@ async function loadReminders() {
     if (item.message_text) row.append(node("p", "reminder-message", item.message_text));
     container.append(row);
   });
-}
+});
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
     loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
@@ -543,7 +568,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(1), loadReminders(1), loadSummary()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -556,9 +581,11 @@ async function enterWorkspace(token) {
     showWorkspace();
     showMessage("auth-message", "");
     await Promise.all([loadProfile(), refreshWorkspace()]);
+    if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
     dateInput.value = defaultDueDate();
   } catch (error) {
+    if (accessToken !== token) return;
     clearSession();
     showAuth(errorText(error));
   }
@@ -670,7 +697,7 @@ byId("topup-form").addEventListener("submit", async (event) => {
     topupRetry = null;
     form.reset();
     showMessage("wallet-message", "Виртуальный баланс пополнен на " + rubles(result.transaction.amount) + ".", "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadTransactions()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadTransactions(1)]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
@@ -745,7 +772,7 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
+    await refreshAfterSuccess("application-message", [loadOrders(1), loadInstallments(1), loadTransactions(1), loadReminders(1), loadSummary()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }

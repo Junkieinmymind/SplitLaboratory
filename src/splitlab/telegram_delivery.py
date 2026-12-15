@@ -29,12 +29,18 @@ class Subscriptions:
         for chat_id, subscription in list(self.chats.items()):
             owner, created, delivered = subscription
             try:
-                link = await TelegramLink.filter(
-                    identity=fingerprint(bot.token, chat_id), user_id=owner,
-                    user__is_active=True, user__role="user", created_at=created,
-                ).first()
-                if not link:
-                    self.chats.pop(chat_id, None)
+                async def still_subscribed():
+                    linked = await TelegramLink.filter(
+                        identity=fingerprint(bot.token, chat_id), user_id=owner,
+                        user__is_active=True, user__role="user", created_at=created,
+                    ).exists()
+                    if self.chats.get(chat_id) is not subscription:
+                        return False
+                    if not linked:
+                        self.chats.pop(chat_id, None)
+                    return linked
+
+                if not await still_subscribed():
                     continue
                 await refresh_schedule(owner)
                 alerts = await Reminder.filter(user_id=owner, status="pending", channel="inapp")
@@ -45,6 +51,9 @@ class Subscriptions:
                     if item.reminder_id not in delivered:
                         if not await Reminder.filter(reminder_id=item.reminder_id, status="pending").exists():
                             continue
+                        # /stop or unlink may have arrived while awaiting database reads.
+                        if not await still_subscribed():
+                            break
                         await bot.send_message(chat_id, item.message_text)
                         delivered.add(item.reminder_id)
             except Exception:

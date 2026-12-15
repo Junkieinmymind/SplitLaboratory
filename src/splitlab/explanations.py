@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 from splitlab.config import settings
@@ -38,23 +37,37 @@ def _reason(decision, limit, requested, disposable):
     )
 
 
-def explain_decision(
-    decision: dict[str, int | str | bool],
-) -> tuple[str, str]:
-    """Return (explanation, mode). LLM can explain but cannot alter the decision."""
-    if not settings.gigachat_credentials:
-        return template_explanation(decision), "template"
+def _matches_template(text: str, template: str) -> bool:
+    """Check observable amounts and verdict markers before displaying model text."""
+    if not _single_sentence(text):
+        return False
 
+    def numbers(value):
+        return re.findall(r"\d+(?:[.,]\d+)?", re.sub(r"(?<=\d)[ \xa0\u202f](?=\d)", "", value).replace(",", "."))
+
+    if numbers(text) != numbers(template) or text.count("₽") != template.count("₽"):
+        return False
+    words = text.casefold()
+    if re.search(r"кредит|гарант|штраф|[+−-]\s*\d|не\s+(одобрен|отклонен)", words):
+        return False
+    for marker in ("одобрена", "отклонена", "хотя бы"):
+        if (marker in words) != (marker in template.casefold()):
+            return False
+    return True
+
+
+def _explain(template: str) -> tuple[str, str]:
+    if not settings.gigachat_credentials:
+        return template, "template"
     try:
         from gigachat import GigaChat
 
         prompt = (
-            "Ты — объясняющий помощник учебного BNPL-симулятора SplitLab. "
-            "Объясни решение простым русским языком одним предложением. "
-            "Используй только факты из JSON. Не меняй лимит, статус одобрения "
-            "или суммы; не обещай одобрение реального кредита. Не давай советов "
-            "брать кредит. Если покупка не одобрена, спокойно назови причину.\n"
-            f"Результат детерминированного расчёта: {json.dumps(decision, ensure_ascii=False)}"
+            "Перефразируй учебное объяснение SplitLab одним простым предложением. "
+            "Сохрани все суммы в рублях со знаком ₽ в исходном порядке, слова "
+            "«одобрена», «отклонена» или «хотя бы», если они есть в тексте. "
+            "Не добавляй других чисел, обещаний или советов. Исходный текст:\n"
+            + template
         )
         client_options = {
             "credentials": settings.gigachat_credentials,
@@ -68,12 +81,16 @@ def explain_decision(
         with GigaChat(**client_options) as client:
             response = client.chat.create(prompt)
             text = response.messages[0].content[0].text.strip()
-        if _single_sentence(text):
+        if _matches_template(text, template):
             return text, "gigachat"
     except Exception:
-        # Keep the demo usable even when credentials, quota, network or certificates fail.
+        # Keep the application available during SDK or network failures.
         pass
-    return template_explanation(decision), "template_fallback"
+    return template, "template_fallback"
+
+
+def explain_decision(decision: dict[str, int | str | bool]) -> tuple[str, str]:
+    return _explain(template_explanation(decision))
 
 
 def template_explanation_minor(decision: dict[str, int | str | bool]) -> str:
@@ -91,43 +108,4 @@ def explain_decision_minor(
     decision: dict[str, int | str | bool],
 ) -> tuple[str, str]:
     """Explain a minor-unit result; the model cannot alter any decision facts."""
-    template = template_explanation_minor(decision)
-    if not settings.gigachat_credentials:
-        return template, "template"
-
-    try:
-        from gigachat import GigaChat
-
-        facts = {
-            "approved": bool(decision["approved"]),
-            "reason_code": str(decision["reason_code"]),
-            "approved_limit": str(decision["approved_limit_minor"]),
-            "requested_amount": str(decision["requested_amount_minor"]),
-            "disposable_income": str(decision["disposable_income_minor"]),
-            "history_multiplier": str(decision["history_multiplier"]),
-        }
-        prompt = (
-            "Ты — объясняющий помощник учебного BNPL-симулятора SplitLab. "
-            "Сформулируй одно понятное предложение по-русски на основе JSON. "
-            "Не меняй решение, коды причин и денежные значения. "
-            "Деньги заданы в целых копейках. Не обещай реальный кредит и не давай "
-            "финансовых советов.\\n"
-            f"Результат детерминированного расчёта: {json.dumps(facts, ensure_ascii=False)}"
-        )
-        client_options = {
-            "credentials": settings.gigachat_credentials,
-            "scope": settings.gigachat_scope,
-            "base_url": settings.gigachat_base_url,
-            "model": settings.gigachat_model,
-            "verify_ssl_certs": True,
-        }
-        if settings.gigachat_ca_bundle_file:
-            client_options["ca_bundle_file"] = settings.gigachat_ca_bundle_file
-        with GigaChat(**client_options) as client:
-            response = client.chat.create(prompt)
-            text = response.messages[0].content[0].text.strip()
-        if _single_sentence(text):
-            return text, "gigachat"
-    except Exception:
-        pass
-    return template, "template_fallback"
+    return _explain(template_explanation_minor(decision))

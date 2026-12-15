@@ -388,3 +388,71 @@ def test_authenticated_bnpl_wallet_orders_and_payments_survive_restart(tmp_path)
         reminders = restarted.get("/api/v1/reminders", headers=headers)
         assert reminders.status_code == 200
         assert reminders.json()["total"] == 0
+
+
+def test_wallet_equal_timestamps_filter_and_pagination(tmp_path):
+    db = tmp_path / "ledger.sqlite3"
+    path = "/api/v1/wallets/me"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        owner = _register_and_login(client, "ledger_owner")
+        other = _register_and_login(client, "ledger_guest")
+        ids = []
+        for i in range(22):
+            response = client.post(path + "/topup", headers=owner if i < 21 else other,
+                                   json={"amount": "1.01", "idempotency_key": f"entry-{i}"})
+            assert response.status_code == 201
+            ids.append(response.json()["transaction"]["tx_id"])
+        with sqlite3.connect(db) as connection:
+            connection.execute("UPDATE wallet_transactions SET created_at='2026-01-01 10:00:00+00:00'")
+
+        def page(number, headers=owner, kind="topup"):
+            response = client.get(path + "/transactions", headers=headers,
+                                  params={"page": number, "page_size": 20, "kind": kind})
+            assert response.status_code == 200
+            return response.json()
+
+        first, second = page(1), page(2)
+        assert first["total"] == second["total"] == 21
+        assert len(first["items"]) == 20 and len(second["items"]) == 1
+        assert [x["tx_id"] for x in first["items"] + second["items"]] == sorted(ids[:21], reverse=True)
+        assert page(1) == first
+        assert page(1, other)["items"][0]["tx_id"] == ids[-1]
+        assert page(1, kind="payment")["total"] == 0
+
+
+def test_bad_wallet_requests_have_no_effect(tmp_path):
+    with TestClient(create_app(tmp_path / "invalid.sqlite3", auth_secret_key=AUTH_SECRET)) as c:
+        h = _register_and_login(c, "invalid_demo")
+        wallet = "/api/v1/wallets/me"
+        for amount, key in [("0.00", "zero-sum"), ("1.00", "   ")]:
+            reply = c.post(wallet + "/topup", headers=h, json={"amount": amount, "idempotency_key": key})
+            assert reply.status_code == 422
+        assert c.post("/api/v1/installments/none/pay", headers=h | {"Idempotency-Key": " "}).status_code == 422
+        assert c.get(wallet + "/transactions", headers=h).json()["total"] == 0
+
+
+def test_cancelled_order_cannot_charge_block_or_notify(tmp_path):
+    from datetime import UTC, datetime
+
+    db = tmp_path / "cancelled.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as c:
+        h = _register_and_login(c, "cancel_demo")
+        profile = {"income": "90000.00", "monthly_expenses": "35000.00", "existing_obligations": "0.00"}
+        response = c.post("/api/v1/underwriting/applications", headers=h, json={
+            "profile": profile, "product_id": "headphones", "first_due_date": datetime.now(UTC).date().isoformat()
+        })
+        assert response.status_code == 201
+        path = "/api/v1/installments"
+        first = c.get(path, headers=h).json()["items"][0]["installment_id"]
+        alerts = "/api/v1/reminders?status=pending"
+        assert c.get(alerts, headers=h).json()["total"] == 1
+        with sqlite3.connect(db) as connection:
+            connection.execute("UPDATE orders SET status='cancelled'")
+            connection.execute("UPDATE installments SET status='overdue' WHERE installment_id=?", (first,))
+        assert c.get(alerts, headers=h).json()["total"] == 0
+        assert c.get(path, headers=h).json()["total"] == 0
+        quote = c.post("/api/v1/underwriting/me/limit", headers=h, json=profile)
+        assert quote.json()["blocked_by_overdue"] is False
+        reply = c.post(f"{path}/{first}/pay", headers=h | {"Idempotency-Key": "cancelled-plan"})
+        assert reply.status_code == 409
+        assert reply.json()["error"]["code"] == "INSTALLMENT_NOT_PAYABLE"

@@ -40,6 +40,67 @@ SCENARIO = """
   check(document.querySelector('.explanation').textContent === 'Test reason', 'explanation');
   await updateProfile(true);
   check(!income.value && !account.profile, 'revoke');
+  const fixture = window.fetch;
+  let count = 0, rejectPage = false, release;
+  window.fetch = async (url, options) => {
+    if (url.endsWith('/wallets/me/topup')) {
+      count++;
+      return {ok:true, json:async () => ({transaction:{amount:'5.00'}})};
+    }
+    const tx = url.includes('/transactions?');
+    if (!tx && !url.includes('/installments?')) return fixture(url, options);
+    const params = new URL(url, 'https://demo.invalid').searchParams;
+    const page = Number(params.get('page')), size = Number(params.get('page_size'));
+    check(size === (tx ? 20 : 100), 'page size');
+    if (page === 2 && rejectPage) throw Error('offline');
+    const start = (page - 1) * size;
+    const items = Array.from({length:Math.min(size, Math.max(0, count - start))}, (_, i) =>
+      ({kind:'topup', amount:String(start+i+1), created_at:'2032-01-01', status:'pending',
+        sequence_no:1, due_date:'2032-01-01', installment_id:String(start+i+1)}));
+    return {ok:true, json:async () => ({items,page,page_size:size,total:count})};
+  };
+  const settle = async () => {for (let i=0;i<32;i++) await Promise.resolve()};
+  for (const [id, load, size] of [
+    ['installments-list',loadInstallments,100], ['transactions-list',loadTransactions,20]
+  ]) {
+    const list = byId(id);
+    const next = () => list.querySelector('nav button:last-child');
+    count = 0;
+    await load(1);
+    check(list.querySelector('.empty-state') && !next(), id+' empty');
+    count = size;
+    await load(1);
+    check(list.querySelectorAll('article').length===size && !next(), id+' exact');
+    count++;
+    await load(1);
+    next().focus();
+    check(document.activeElement===next() && next().type==='button', id+' focus');
+    rejectPage=true;
+    next().click();
+    await settle();
+    check(list.querySelector('[role=alert]').textContent && list.querySelectorAll('article').length===size, id+' failed page');
+    rejectPage=false;
+    next().click();
+    await settle();
+    check(next().disabled && list.querySelectorAll('article').length===1 && document.activeElement===list,id+' last page');
+    if (size===100) check(list.querySelector('article button:not(:disabled)').textContent==='Оплатить','payment');
+    list.querySelector('nav button').click();
+    await settle();
+    check(!next().disabled && list.querySelectorAll('article').length===size,id+' back');
+    const normal = window.fetch;
+    window.fetch = (...args) => new Promise(resolve => { release = () => resolve(normal(...args)) });
+    const slow = load(2);
+    window.fetch = normal;
+    await load(1);
+    release();
+    await slow;
+    check(!next().disabled,id+' stale page');
+  }
+  await loadTransactions(2);
+  byId('topup-form').elements.namedItem('amount').value = '5.00';
+  byId('topup-form').requestSubmit();
+  await settle();
+  check(byId('transactions-list').querySelectorAll('article').length===20,'top-up returns to first');
   byId('logout-button').click();
   check(!byId('profile-alias').value, 'logout');
   document.body.textContent = 'PROFILE_OK';
@@ -64,7 +125,7 @@ def main():
                      capture_output=True, text=True, timeout=60, check=True)
         if "<body>PROFILE_OK" not in result.stdout:
             raise SystemExit("Profile smoke failed: " + result.stdout[-240:])
-        print("Profile UI smoke passed with mocked API")
+        print("Profile and pagination smoke passed with mocked API")
 
 
 if __name__ == "__main__":

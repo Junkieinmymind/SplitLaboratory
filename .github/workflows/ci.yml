@@ -33,6 +33,7 @@ jobs:
       - name: Inventory and compile all tracked Python modules
         run: |
           git diff --check HEAD^ HEAD
+          python scripts/check_repository.py
           git ls-files -z -- "*.js" | xargs -0 -n1 node --check
           python -m compileall -q src tests scripts
 
@@ -146,3 +147,18 @@ jobs:
           docker exec railway-test sh -c 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u appuser)"'
           curl -fsS -H 'Content-Type: application/json' -d '{"username":"railway_test","password":"testing demo credentials"}' http://127.0.0.1:8123/api/v1/auth/register
           docker exec railway-test test -s /data/splitlab/events.sqlite3
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+      - name: Check UTC resolution without a system zoneinfo database
+        run: uv run --locked python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('UTC'))"
+      - name: Exercise local startup and SQLite on Windows
+        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py

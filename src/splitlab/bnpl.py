@@ -432,6 +432,8 @@ async def pay_installment(
                 "INSTALLMENT_ALREADY_PAID",
                 "This installment already has a payment",
             )
+        if order.status != "active" or plan.status != "active":
+            raise DomainConflict("INSTALLMENT_NOT_PAYABLE", "The order or plan is inactive")
         if installment.status not in PAYABLE_INSTALLMENT_STATES:
             raise DomainConflict(
                 "INSTALLMENT_NOT_PAYABLE",
@@ -550,7 +552,7 @@ async def list_wallet_transactions(
     query = WalletTransaction.filter(wallet_id=wallet.wallet_id)
     if kind is not None:
         query = query.filter(kind=kind)
-    items = await query.order_by("-created_at").offset(offset).limit(limit)
+    items = await query.order_by("-created_at", "-tx_id").offset(offset).limit(limit)
     return [_transaction_payload(item) for item in items]
 
 

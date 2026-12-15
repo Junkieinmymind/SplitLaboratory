@@ -73,6 +73,21 @@ def test_browser():
         wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
         wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
     wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
+    # Five existing operations plus 16 small top-ups force a second ledger page.
+    for index in range(16):
+        js("q('#topup-form [name=amount]').value='1'; q('#topup-form button').click()")
+        wait("!q('#topup-form button').disabled && !q('#topup-form [name=amount]').value")
+    wait("q('#transactions-list nav button:last-child')")
+    for selector, count in [("last", 1), ("first", 20)]:
+        js(f"q('#transactions-list nav button:{selector}-child').focus()")
+        call(base + "/actions", {"actions": [{
+            "type": "key", "id": "keyboard", "actions": [
+                {"type": "keyDown", "value": "\ue007"}, {"type": "keyUp", "value": "\ue007"},
+            ],
+        }]})
+        wait(f"document.querySelectorAll('#transactions-list article').length==={count} "
+             "&& document.activeElement===q('#transactions-list')")
+    print("Chrome keyboard navigation passed on 21 real wallet entries")
     js("q('#logout-button').click()")
     wait("q('#workspace').hidden && !q('#profile-alias').value")
     print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")

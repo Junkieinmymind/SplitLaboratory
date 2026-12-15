@@ -196,3 +196,8 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
 .summary-grid:not(:empty) { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:10px; margin-top:14px; }
 .summary-cell { display:grid; gap:5px; background:var(--white); border:1px solid var(--line); border-radius:14px; padding:16px; }
 .summary-cell strong { font-size:16px; overflow-wrap:anywhere; }
+
+/* Paging controls share the list layout, including at phone widths. */
+nav.data-row { display:flex; flex-wrap:wrap; justify-content:space-between; grid-column:1/-1; }
+nav.data-row + [role=alert]:empty { display:none; }
+nav.data-row button:disabled { opacity:.55; cursor:default; }

@@ -3,7 +3,7 @@
 - Человек-владелец: @susejjj
 - AI-профиль: `.github/agents/risk-data-analyst.agent.md`
 - GitHub Issue: [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3)
-- В main уже есть 50 замороженных примеров и 9 граничных. Сверить методику с PR #17 и проверить, что генератор не зависит от calculate_limit.
+- В main уже есть 50 замороженных примеров и 9 граничных. Таблица из #17 вошла в main с исправленным B05. Независимость генератора проверяет tests/test_demo_data.py.
 
 ## Проверка результата
 

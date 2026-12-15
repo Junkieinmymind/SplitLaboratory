@@ -278,7 +278,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                 query = query.filter(kind=kind)
             total = await query.count()
             items = await (
-                query.order_by("-created_at")
+                query.order_by("-created_at", "-tx_id")
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             )
@@ -369,7 +369,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                 raise _error(422, "VALIDATION_ERROR", "price_min exceeds price_max")
         total = await query.count()
         items = await (
-            query.order_by("category", "name")
+            query.order_by("category", "name", "product_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -644,7 +644,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         query = UnderwritingApplication.filter(user_id=user.user_id)
         total = await query.count()
         rows = await (
-            query.order_by("-created_at")
+            query.order_by("-created_at", "-application_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -677,7 +677,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         query = Order.filter(user_id=user.user_id)
         total = await query.count()
         rows = await (
-            query.order_by("-created_at")
+            query.order_by("-created_at", "-order_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -733,7 +733,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         query = PaymentPlan.filter(user_id=user.user_id)
         total = await query.count()
         rows = await (
-            query.order_by("-created_at")
+            query.order_by("-created_at", "-plan_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -761,7 +761,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         page_size: int = Query(default=20, ge=1, le=100),
         user: User = Depends(synced_user),
     ):
-        query = Installment.filter(plan__user_id=user.user_id)
+        query = Installment.filter(plan__user_id=user.user_id).exclude(plan__order__status="cancelled")
         if status_filter:
             if status_filter not in {"pending", "paid", "overdue", "paid_late"}:
                 raise _error(422, "VALIDATION_ERROR", "Unknown installment status")
@@ -793,6 +793,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
         user: User = Depends(synced_user),
     ):
+        if not idempotency_key.strip():
+            raise _error(422, "VALIDATION_ERROR", "Empty Idempotency-Key")
         try:
             result = await pay_installment(
                 user.user_id,
@@ -827,7 +829,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         query = Payment.filter(installment__plan__user_id=user.user_id)
         total = await query.count()
         rows = await (
-            query.order_by("-paid_at")
+            query.order_by("-paid_at", "-payment_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
