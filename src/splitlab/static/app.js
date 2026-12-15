@@ -160,7 +160,7 @@ function statusLabel(status) {
 }
 function reminderStatusLabel(status) {
   const labels = {
-    pending: "Черновик, ожидает отправки",
+    pending: "Требует внимания",
     sent: "Отправлено",
     failed: "Не отправлено",
     cancelled: "Отменено"
@@ -468,11 +468,11 @@ async function loadTransactions() {
   });
 }
 async function loadReminders() {
-  const result = await request("/reminders?page=1&page_size=100");
+  const result = await request("/reminders?page=1&page_size=100&channel=inapp&status=pending");
   const container = byId("reminders-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
-    emptyState(container, "Сохранённых напоминаний пока нет. Автоматическое создание и отправка ещё не подключены.");
+    emptyState(container, "Нет просроченных платежей и взносов со сроком в ближайшие два дня.");
     return;
   }
   result.items.forEach((item) => {
@@ -516,7 +516,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -530,9 +530,7 @@ async function enterWorkspace(token) {
     showMessage("auth-message", "");
     await Promise.all([loadProfile(), refreshWorkspace()]);
     const dateInput = document.querySelector('input[name="first_due_date"]');
-    const due = new Date();
-    due.setDate(due.getDate() + 7);
-    dateInput.value = new Date(due.getTime() - due.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    dateInput.value = defaultDueDate();
   } catch (error) {
     clearSession();
     showAuth(errorText(error));
@@ -588,8 +586,8 @@ byId("register-form").addEventListener("submit", async (event) => {
 
 byId("logout-button").addEventListener("click", () => {
   clearSession();
-  showAuth("Ты вышел из аккаунта.");
   setAuthMode("login");
+  showAuth("Ты вышел из аккаунта.");
 });
 byId("refresh-button").addEventListener("click", refreshWorkspace);
 
@@ -685,17 +683,16 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
 });
 
-const dueDateInput = document.querySelector('input[name="first_due_date"]');
-if (dueDateInput) {
+function defaultDueDate() {
   const date = new Date();
-  date.setDate(date.getDate() + 7);
-  dueDateInput.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() + 7);
+  return date.toISOString().slice(0, 10);
 }
 setAuthMode("login");
 showAuth();

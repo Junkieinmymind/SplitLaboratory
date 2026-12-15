@@ -19,7 +19,7 @@ class DemoEvent(Model):
 
 
 class User(Model):
-    """Local demo account. Authentication endpoints are added in the auth stage."""
+    """Local demo account. Roles and active state are read from the database."""
 
     user_id = fields.CharField(max_length=36, primary_key=True)
     username = fields.CharField(max_length=64, unique=True)

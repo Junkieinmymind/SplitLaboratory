@@ -10,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from tortoise.transactions import in_transaction
 
 from splitlab.bnpl import split_amount_into_four
+from splitlab.timeline import sync_schedule
 from splitlab.models import (
     ApplicationReplay,
     AuditLog,
@@ -157,6 +158,7 @@ async def create_application_bundle(
                 using_db=connection,
             )
 
+        await sync_schedule(user_id, connection)
         active_overdue = await get_active_overdue(user_id, using_db=connection)
         approved = bool(risk_decision["approved"]) and not active_overdue
         reason_code = "OVERDUE_ACTIVE" if active_overdue else str(
@@ -274,6 +276,8 @@ async def create_application_bundle(
                     "installments": installment_rows,
                 },
             }
+
+            await sync_schedule(user_id, connection)
 
         result = {
             "application": {

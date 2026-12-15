@@ -106,7 +106,6 @@ def verify_bnpl_api_flow() -> None:
                 "existing_obligations": "10000.00",
             },
             "profile_storage_consent": False,
-            "first_due_date": "2026-12-20",
         },
         headers=headers,
     )
