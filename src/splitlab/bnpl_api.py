@@ -43,6 +43,7 @@ from splitlab.schemas import (
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
+    SyntheticProfileInput,
     UnderwritingApplicationRequest,
     WalletTopUpRequest,
 )
@@ -513,6 +514,19 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             "ruleset_version": RULESET_VERSION,
             "notice": "Лимит рассчитан по учебной эвристике и не является банковским решением.",
         }
+
+    @router.post("/underwriting/me/limit")
+    async def preview_limit(
+        payload: SyntheticProfileInput,
+        user: User = Depends(current_user_dependency),
+    ):
+        """One-off preview without putting synthetic amounts into URL logs."""
+        return await underwriting_limit(
+            income=payload.income,
+            monthly_expenses=payload.monthly_expenses,
+            existing_obligations=payload.existing_obligations,
+            user=user,
+        )
 
     @router.post("/underwriting/applications", status_code=201)
     async def create_application(

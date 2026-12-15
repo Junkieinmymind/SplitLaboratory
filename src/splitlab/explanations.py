@@ -3,33 +3,39 @@
 from __future__ import annotations
 
 import json
+import re
 
 from splitlab.config import settings
+
+
+def _single_sentence(text: str) -> bool:
+    # Ignore decimal separators in displayed amounts.
+    normalized = re.sub(r"(?<=\d)\.(?=\d)", ",", text.strip())
+    return bool(re.fullmatch(r"[^.!?\n]{1,220}[.!?]?", normalized))
 
 
 def template_explanation(decision: dict[str, int | str | bool]) -> str:
     limit = int(decision["approved_limit"])
     requested = int(decision["requested_amount"])
     disposable = int(decision["disposable_income"])
+    return _reason(decision, *(f"{v:,}".replace(",", " ") for v in (limit, requested, disposable)))
+
+
+def _reason(decision, limit, requested, disposable):
     if decision["approved"]:
         return (
-            f"Покупка укладывается в учебный лимит: {requested:,} ₽ из доступных "
-            f"{limit:,} ₽. После обязательных расходов расчётный свободный доход "
-            f"составляет {disposable:,} ₽. Это демонстрационная оценка, а не "
-            "одобрение реального кредита."
-        ).replace(",", " ")
+            f"Покупка на {requested} ₽ одобрена, потому что при остатке {disposable} ₽ "
+            f"после расходов вам доступно {limit} ₽ с учётом истории платежей."
+        )
     if decision["reason_code"] == "limit_below_minimum":
         return (
-            f"В этой учебной модели лимит составляет {limit:,} ₽ и ниже "
-            "минимального порога 1 000 ₽. Поэтому покупка не проходит проверку. "
-            "Это не оценка платёжеспособности реального человека."
-        ).replace(",", " ")
+            f"После расходов и с учётом истории платежей доступно {limit} ₽, "
+            "а для покупки частями нужно хотя бы 1 000 ₽."
+        )
     return (
-        f"Запрошенная сумма {requested:,} ₽ превышает рассчитанный учебный лимит "
-        f"{limit:,} ₽. Свободный доход после обязательных расходов — "
-        f"{disposable:,} ₽. Можно выбрать более дешёвый товар или изменить "
-        "сценарий в симуляторе."
-    ).replace(",", " ")
+        f"Покупка на {requested} ₽ отклонена, потому что после расходов "
+        f"и с учётом истории платежей доступно только {limit} ₽."
+    )
 
 
 def explain_decision(
@@ -44,7 +50,7 @@ def explain_decision(
 
         prompt = (
             "Ты — объясняющий помощник учебного BNPL-симулятора SplitLab. "
-            "Объясни решение простым русским языком в 2–4 предложениях. "
+            "Объясни решение простым русским языком одним предложением. "
             "Используй только факты из JSON. Не меняй лимит, статус одобрения "
             "или суммы; не обещай одобрение реального кредита. Не давай советов "
             "брать кредит. Если покупка не одобрена, спокойно назови причину.\n"
@@ -62,7 +68,7 @@ def explain_decision(
         with GigaChat(**client_options) as client:
             response = client.chat.create(prompt)
             text = response.messages[0].content[0].text.strip()
-        if text:
+        if _single_sentence(text):
             return text, "gigachat"
     except Exception:
         # Keep the demo usable even when credentials, quota, network or certificates fail.
@@ -78,21 +84,7 @@ def template_explanation_minor(decision: dict[str, int | str | bool]) -> str:
     requested = format_money(int(decision["requested_amount_minor"]))
     disposable = format_money(int(decision["disposable_income_minor"]))
 
-    if decision["approved"]:
-        return (
-            f"Покупка на {requested} ₽ укладывается в учебный лимит {limit} ₽; "
-            f"свободный доход после обязательных расходов — {disposable} ₽. "
-            "Это демонстрационная оценка, а не одобрение реального кредита."
-        )
-    if decision["reason_code"] == "limit_below_minimum":
-        return (
-            f"Учебный лимит составляет {limit} ₽ и ниже минимального порога 1 000,00 ₽, "
-            "поэтому заявка отклонена."
-        )
-    return (
-        f"Запрошенная сумма {requested} ₽ превышает рассчитанный учебный лимит "
-        f"{limit} ₽; это не оценка платёжеспособности реального человека."
-    )
+    return _reason(decision, limit, requested, disposable)
 
 
 def explain_decision_minor(
@@ -134,7 +126,7 @@ def explain_decision_minor(
         with GigaChat(**client_options) as client:
             response = client.chat.create(prompt)
             text = response.messages[0].content[0].text.strip()
-        if text:
+        if _single_sentence(text):
             return text, "gigachat"
     except Exception:
         pass

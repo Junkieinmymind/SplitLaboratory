@@ -123,6 +123,10 @@ async def create_application_bundle(
                         "updated_at",
                     ],
                 )
+            # Keep the profile editor's optimistic version valid across both write paths.
+            user.version += 1
+            user.updated_at = now
+            await user.save(using_db=connection, update_fields=["version", "updated_at"])
             await AuditLog.create(
                 audit_id=str(uuid4()),
                 actor_id=user_id,
@@ -139,8 +143,7 @@ async def create_application_bundle(
             risk_decision["reason_code"]
         )
         explanation_text = (
-            "Заявка отклонена: у пользователя есть непогашенный платёж со статусом "
-            "overdue. Числовой лимит при этом не изменяется."
+            "Покупка пока недоступна, потому что по предыдущему заказу есть просроченный платёж."
             if active_overdue
             else explanation
         )
