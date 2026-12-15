@@ -40,14 +40,6 @@ jobs:
       - name: Check Python 3.12 lockfile
         run: uv lock --check
 
-      - name: Resolve Windows zoneinfo in a temporary copy
-        run: |
-          cp pyproject.toml uv.lock "$RUNNER_TEMP/"
-          cd "$RUNNER_TEMP"
-          sed -i '/"tortoise-orm>=/a\    "tzdata>=2025.2; sys_platform == \x27win32\x27",' pyproject.toml
-          uv lock
-          diff -u "$GITHUB_WORKSPACE/uv.lock" uv.lock || test $? = 1
-
       - name: Install project
         run: uv sync --locked --extra dev
 
@@ -155,3 +147,18 @@ jobs:
           docker exec railway-test sh -c 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u appuser)"'
           curl -fsS -H 'Content-Type: application/json' -d '{"username":"railway_test","password":"testing demo credentials"}' http://127.0.0.1:8123/api/v1/auth/register
           docker exec railway-test test -s /data/splitlab/events.sqlite3
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+      - name: Check UTC resolution without a system zoneinfo database
+        run: uv run --locked python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('UTC'))"
+      - name: Exercise local startup and SQLite on Windows
+        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py
