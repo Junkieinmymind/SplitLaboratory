@@ -19,7 +19,8 @@ body:
         - Backend Engineer
         - Risk & Data Analyst
         - AI Integration Engineer
-        - Frontend & Telegram UX
+        - Frontend
+        - Telegram UX
         - QA & DevOps Engineer
     validations:
       required: true

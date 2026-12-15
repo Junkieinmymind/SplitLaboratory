@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
-
 from splitlab.models import DemoEvent
 
 
@@ -14,10 +12,11 @@ async def record_event(event_type: str, outcome: str = "") -> None:
 
 async def read_metrics() -> dict[str, int]:
     """Return aggregate event counts using ORM queries only."""
-    event_types = await DemoEvent.all().values_list("event_type", flat=True)
-    counts = Counter(event_types)
+    assessments = await DemoEvent.filter(event_type="assessment").count()
+    simulations = await DemoEvent.filter(event_type="simulation").count()
+    total_events = await DemoEvent.all().count()
     return {
-        "assessments": counts.get("assessment", 0),
-        "simulations": counts.get("simulation", 0),
-        "total_events": len(event_types),
+        "assessments": assessments,
+        "simulations": simulations,
+        "total_events": total_events,
     }

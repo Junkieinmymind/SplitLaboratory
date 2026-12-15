@@ -15,7 +15,12 @@ def build_tortoise_config(database_path: Path) -> dict[str, Any]:
         "connections": {
             "default": {
                 "engine": "tortoise.backends.sqlite",
-                "credentials": {"file_path": str(path)},
+                "credentials": {
+                    "file_path": str(path),
+                    "journal_mode": "WAL",
+                    "foreign_keys": "ON",
+                    "busy_timeout": 5000,
+                },
             }
         },
         "apps": {
