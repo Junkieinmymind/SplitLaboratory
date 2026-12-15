@@ -10,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from tortoise.transactions import in_transaction
 
 from splitlab.bnpl import split_amount_into_four
+from splitlab.money import format_money
 from splitlab.timeline import sync_schedule
 from splitlab.models import (
     ApplicationReplay,
@@ -195,8 +196,8 @@ async def create_application_bundle(
             {
                 "code": reason["code"],
                 "params": {
-                    "price": _money(reason["params"]["price_minor"]),
-                    "limit": _money(reason["params"]["limit_minor"]),
+                    "price": format_money(reason["params"]["price_minor"]),
+                    "limit": format_money(reason["params"]["limit_minor"]),
                 },
             }
             for reason in reasons
@@ -258,7 +259,7 @@ async def create_application_bundle(
                     {
                         "installment_id": installment.installment_id,
                         "sequence_no": installment.sequence_no,
-                        "amount": _money(amount_minor),
+                        "amount": format_money(amount_minor),
                         "due_date": installment.due_date.isoformat(),
                         "status": installment.status,
                     }
@@ -266,7 +267,7 @@ async def create_application_bundle(
             order_payload = {
                 "order_id": order.order_id,
                 "status": order.status,
-                "total": _money(order.total_minor),
+                "total": format_money(order.total_minor),
                 "payment_plan": {
                     "plan_id": plan.plan_id,
                     "status": plan.status,
@@ -283,14 +284,14 @@ async def create_application_bundle(
             "application": {
                 "application_id": application.application_id,
                 "product_id": product_id,
-                "price": _money(price_minor),
+                "price": format_money(price_minor),
                 "status": application.status,
                 "created_at": application.created_at,
             },
             "decision": {
                 "decision_id": decision_id,
                 "status": "approved" if approved else "rejected",
-                "limit": _money(int(risk_decision["approved_limit_minor"])),
+                "limit": format_money(int(risk_decision["approved_limit_minor"])),
                 "reason_code": reason_code,
                 "history_kind": history_kind,
                 "engine_version": ENGINE_VERSION,
@@ -309,11 +310,6 @@ async def create_application_bundle(
                 using_db=connection,
             )
         return result
-
-
-def _money(amount_minor: int) -> str:
-    rubles, kopecks = divmod(amount_minor, 100)
-    return f"{rubles}.{kopecks:02d}"
 
 
 __all__ = [

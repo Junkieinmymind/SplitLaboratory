@@ -32,8 +32,8 @@ jobs:
 
       - name: Inventory and compile all tracked Python modules
         run: |
-          git ls-tree -r HEAD
           git diff --check HEAD^ HEAD
+          python scripts/check_repository.py
           git ls-files -z -- "*.js" | xargs -0 -n1 node --check
           python -m compileall -q src tests scripts
 

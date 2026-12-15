@@ -103,3 +103,39 @@ def test_private_tour_and_project():
         answer = AsyncMock()
         patch.setattr(Message, "answer", answer)
         asyncio.run(dispatch(answer))
+
+
+def test_subscription_revoked_during_delivery(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import splitlab.telegram_delivery as delivery
+
+    async def scenario(stop):
+        bot = AsyncMock()
+        bot.token = TOKEN
+        subscriptions = delivery.Subscriptions()
+        subscriptions.chats[123] = ("owner", "created", set())
+        links = Mock()
+        links.filter.return_value.exists = AsyncMock(side_effect=[True, stop])
+        monkeypatch.setattr(delivery, "TelegramLink", links)
+        monkeypatch.setattr(delivery, "refresh_schedule", AsyncMock())
+        alerts = Mock()
+        alert = SimpleNamespace(reminder_id="a", message_text="demo")
+
+        async def pending():
+            if stop:
+                subscriptions.chats.pop(123)
+            return True
+
+        alerts.filter.side_effect = [
+            AsyncMock(return_value=[alert])(), SimpleNamespace(exists=pending)
+        ]
+        monkeypatch.setattr(delivery, "Reminder", alerts)
+        await subscriptions.tick(bot)
+        bot.send_message.assert_not_awaited()
+        assert not subscriptions.chats
+        assert links.filter.call_count == 2
+
+    asyncio.run(scenario(True))
+    asyncio.run(scenario(False))

@@ -346,9 +346,10 @@ function renderDecision(data) {
   const limit = node("div", "limit-number", rubles(decision.limit || "0.00"));
   card.append(limit);
   card.append(node("div", "result-meta", "Учебный лимит"));
+  const productId = data.application?.product_id || byId("selected-product-id").value;
   const facts = [
     ["Решение", statusLabel(decision.status || data.status || "pending")],
-    ["Товар", (data.product && data.product.name) || (catalog.find((p) => p.product_id === byId("selected-product-id").value) || {}).name || "—"],
+    ["Товар", (data.product && data.product.name) || data.order?.product?.name || catalog.find(p => p.product_id === productId)?.name || productId || "—"],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
     ["Источник объяснения", data.explanation_source || decision.explanation_source || "template"]
   ];
