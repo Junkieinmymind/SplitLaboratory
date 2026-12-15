@@ -25,7 +25,7 @@ class AssessmentRequest(BaseModel):
 class SimulationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    purchase_amount: int = Field(strict=True, gt=0, le=100_000_000)
+    purchase_amount: int = Field(strict=True, ge=4, le=100_000_000)
     first_payment_date: date
     late_days: list[StrictInt] = Field(
         default_factory=lambda: [0, 0, 0, 0], min_length=4, max_length=4

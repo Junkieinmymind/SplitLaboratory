@@ -16,6 +16,8 @@ let currentUser = null;
 let catalog = [];
 const paymentKeys = new Map();
 let topupRetry = null;
+let applicationRetry = null;
+let installmentPage = 1;
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -36,7 +38,9 @@ async function request(path, options = {}) {
     throw new ApiError(0, "NETWORK_ERROR", "Не удалось связаться с сервером. Проверь подключение и повтори запрос.");
   }
   let payload = {};
-  try { payload = await response.json(); } catch { /* non-JSON response */ }
+  try { payload = await response.json(); } catch {
+    if (response.ok) throw new ApiError(0, "INVALID_RESPONSE", "Ответ не получен полностью. Повтори запрос.");
+  }
   if (!response.ok) {
     const error = payload.error || {};
     const code = error.code || "REQUEST_ERROR";
@@ -106,6 +110,8 @@ function clearSession() {
   accessToken = null;
   currentUser = null;
   paymentKeys.clear();
+  applicationRetry = null;
+  installmentPage = 1;
   topupRetry = null;
   byId("login-form").reset();
   byId("register-form").reset();
@@ -260,8 +266,9 @@ async function loadOrders() {
     container.append(row);
   });
 }
-async function loadInstallments() {
-  const result = await request("/installments?page=1&page_size=100");
+async function loadInstallments(page = installmentPage) {
+  const result = await request("/installments?page=" + page + "&page_size=100");
+  installmentPage = page;
   const container = byId("installments-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -286,6 +293,25 @@ async function loadInstallments() {
     }
     container.append(row);
   });
+  if (result.total > result.page_size) {
+    const pages = Math.ceil(result.total / result.page_size);
+    const nav = node("div", "data-row");
+    const go = (label, target) => {
+      const button = node("button", "small-action", label);
+      button.type = "button";
+      button.disabled = target < 1 || target > pages;
+      button.addEventListener("click", async () => {
+        try {
+          await loadInstallments(target);
+        } catch (error) {
+          showMessage("wallet-message", errorText(error), "error");
+        }
+      });
+      return button;
+    };
+    nav.append(go("Назад", page - 1), node("span", "", page + " / " + pages), go("Далее", page + 1));
+    container.append(nav);
+  }
 }
 async function loadTransactions() {
   const result = await request("/wallets/me/transactions?page=1&page_size=20");
@@ -338,6 +364,12 @@ async function refreshWorkspace() {
     showMessage("wallet-message", "Данные кабинета обновлены.", "success");
   }
 }
+async function refreshAfterSuccess(messageId, tasks) {
+  const results = await Promise.allSettled(tasks);
+  if (results.some((result) => result.status === "rejected") && accessToken) {
+    showMessage(messageId, "Операция выполнена. Данные обновлены частично. Нажми «Обновить», повторять операцию не нужно.", "success");
+  }
+}
 async function payInstallment(installmentId, button) {
   setButtonBusy(button, true, "Обрабатываем…");
   const key = paymentKeys.get(installmentId) || makeKey("pay");
@@ -349,7 +381,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await Promise.all([loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -442,8 +474,8 @@ byId("topup-form").addEventListener("submit", async (event) => {
     });
     topupRetry = null;
     form.reset();
-    await Promise.all([loadWallet(), loadTransactions()]);
     showMessage("wallet-message", "Виртуальный баланс пополнен на " + rubles(result.transaction.amount) + ".", "success");
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadTransactions()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
@@ -508,15 +540,21 @@ byId("application-form").addEventListener("submit", async (event) => {
       profile_storage_consent: false,
       first_due_date: values.get("first_due_date")
     };
+    const body = JSON.stringify(payload);
+    if (!applicationRetry || applicationRetry.body !== body) {
+      applicationRetry = { body, key: makeKey("application") };
+    }
     const result = await request("/underwriting/applications", {
       method: "POST",
-      body: JSON.stringify(payload)
+      headers: { "Idempotency-Key": applicationRetry.key },
+      body
     });
+    applicationRetry = null;
     renderDecision(result);
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await Promise.all([loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
