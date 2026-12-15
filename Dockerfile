@@ -12,14 +12,13 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --extra telegram --no-install-project
+RUN uv sync --no-cache --locked --extra telegram --no-install-project
 
 COPY src ./src
 COPY data ./data
+COPY scripts/railway_start.py /app/railway_start.py
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --extra telegram
+RUN uv sync --no-cache --locked --extra telegram
 
 RUN useradd --create-home appuser \
     && mkdir -p /app/.splitlab \
@@ -32,6 +31,6 @@ USER appuser
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import json, urllib.request; response = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2); assert json.load(response)['status'] == 'ok'"]
+    CMD ["python", "-c", "import json, os, urllib.request; response = urllib.request.urlopen('http://127.0.0.1:%d/api/health' % int(os.getenv('PORT', '8000')), timeout=2); assert json.load(response)['status'] == 'ok'"]
 
 CMD ["uvicorn", "splitlab.api:app", "--host", "0.0.0.0", "--port", "8000"]
