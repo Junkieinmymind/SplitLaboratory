@@ -20,7 +20,9 @@ class Subscriptions:
         link = await TelegramLink.filter(identity=identity, user__is_active=True, user__role="user").first()
         if not link:
             return False
-        self.chats.setdefault(chat_id, (link.user_id, link.created_at, set()))
+        previous = self.chats.get(chat_id)
+        if previous is None or previous[:2] != (link.user_id, link.created_at):
+            self.chats[chat_id] = (link.user_id, link.created_at, set())
         return True
 
     async def tick(self, bot):
@@ -41,6 +43,8 @@ class Subscriptions:
                     if self.chats.get(chat_id) is not subscription:
                         break
                     if item.reminder_id not in delivered:
+                        if not await Reminder.filter(reminder_id=item.reminder_id, status="pending").exists():
+                            continue
                         await bot.send_message(chat_id, item.message_text)
                         delivered.add(item.reminder_id)
             except Exception:

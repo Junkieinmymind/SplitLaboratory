@@ -232,7 +232,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
 
     @router.get("/users/me/summary")
     async def payment_summary(user: User = Depends(synced_user)):
-        rows = await Installment.filter(plan__user_id=user.user_id).values_list(
+        rows = await Installment.filter(plan__user_id=user.user_id).exclude(plan__order__status="cancelled").values_list(
             "status", "amount_minor", "due_date"
         )
         open_rows = [(due, amount) for state, amount, due in rows if state in {"pending", "overdue"}]
@@ -586,7 +586,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         ).first()
         if product is None:
             raise _error(404, "NOT_FOUND", "Product not found")
-        if product.price_minor <= 0:
+        if product.price_minor < 4:
             raise _error(422, "PRODUCT_INACTIVE", "Product price is invalid")
 
         consented_profile: dict[str, int] | None = None

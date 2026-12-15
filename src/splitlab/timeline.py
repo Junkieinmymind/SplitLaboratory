@@ -27,7 +27,7 @@ async def sync_schedule(user_id: str, connection, *, now=None):
     moment = now or await business_now(user_id, connection)
     due = await Installment.filter(
         Q(status="overdue") | Q(status="pending", due_date__lte=moment.date() + timedelta(days=2)),
-        plan__user_id=user_id,
+        plan__user_id=user_id, plan__order__status="active",
     ).using_db(connection)
     if not due:
         return

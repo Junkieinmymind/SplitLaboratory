@@ -55,7 +55,7 @@ jobs:
         run: uv run --locked --extra dev pytest
 
       - name: Test Telegram commands without credentials
-        run: uv run --locked --extra dev --extra telegram pytest tests/test_telegram_bot.py
+        run: uv run --locked --extra dev --extra telegram pytest tests/test_telegram_bot.py tests/test_telegram_access.py
 
       - name: Smoke-test local startup without .env
         run: |
@@ -120,4 +120,14 @@ jobs:
             exit 1
           fi
           python scripts/docker_smoke.py --verify-persistent
+
+      - name: Verify the loopback Compose launcher with no secrets
+        run: |
+          export SPLITLAB_PORT=8021
+          export COMPOSE_PROJECT_NAME=splitlab_ci_demo
+          trap 'docker compose down --volumes' EXIT
+          docker tag splitlab:test splitlab_ci_demo-splitlab:latest
+          docker compose up --no-build -d
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8021/api/health
+          curl -fsS -H 'Content-Type: application/json' -d '{"username":"compose_check","password":"testing demo credentials"}' http://127.0.0.1:8021/api/v1/auth/register
 

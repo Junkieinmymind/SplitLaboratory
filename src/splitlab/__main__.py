@@ -30,7 +30,10 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     configure(args.telegram)
-    from splitlab.api import app
+    try:
+        from splitlab.api import app
+    except (ValueError, RuntimeError) as exc:
+        raise SystemExit(f"Invalid startup configuration: {exc}") from None
 
     if args.telegram:
         from splitlab.telegram_bot import create_bot
@@ -44,7 +47,15 @@ def main():
         @asynccontextmanager
         async def lifespan(application):
             async with bot.session, web_lifespan(application) as state:
-                await bot.get_me()
+                from aiogram.exceptions import TelegramAPIError
+
+                try:
+                    info = await bot.get_webhook_info()
+                    if info.url:
+                        raise SystemExit("Telegram webhook already configured. Use a separate polling bot.")
+                    await bot.get_me()
+                except TelegramAPIError:
+                    raise RuntimeError("Telegram unavailable. Check the bot token and network.") from None
                 async with asyncio.TaskGroup() as group:
                     notifications = group.create_task(subscriptions.run(bot))
                     polling = group.create_task(dispatcher.start_polling(

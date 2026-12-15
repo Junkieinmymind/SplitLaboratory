@@ -41,12 +41,11 @@ def format_money(amount_minor: int) -> str:
 
 
 def to_whole_rubles(amount_minor: int, *, field_name: str) -> int:
-    """Convert kopecks to the current whole-RUB Risk Engine input."""
+    """Convert exact whole rubles for legacy callers. API v1 keeps kopecks."""
     if type(amount_minor) is not int or amount_minor < 0:
         raise MoneyFormatError(f"{field_name} must be a non-negative money amount")
     if amount_minor % 100:
         raise UnsupportedRiskPrecision(
-            f"{field_name} must be a whole RUB amount until Risk Engine minor-unit "
-            "migration is completed"
+            f"{field_name} must be a whole RUB amount for the legacy calculation"
         )
     return amount_minor // 100

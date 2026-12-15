@@ -79,6 +79,8 @@ def test_combined_start_and_shutdown(tmp_path, monkeypatch):
     monkeypatch.setenv("TELEGRAM_WEBAPP_URL", "https://demo.example.org")
     monkeypatch.setattr(sys, "argv", ["splitlab", "--telegram"])
     monkeypatch.setattr(api, "app", api.create_app(tmp_path / "test.sqlite3", auth_secret_key="x" * 48))
+    from types import SimpleNamespace
+    monkeypatch.setattr(aiogram.Bot, "get_webhook_info", AsyncMock(return_value=SimpleNamespace(url="")))
     monkeypatch.setattr(aiogram.Bot, "get_me", AsyncMock())
     events = []
 

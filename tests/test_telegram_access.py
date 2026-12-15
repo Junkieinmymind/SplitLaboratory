@@ -68,6 +68,14 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert c.get("/test-delivery").json()
         bot.send_message.assert_awaited_once()
         assert c.delete(pair, headers=h).status_code == 200
+
+        @c.app.get("/test-detach")
+        async def detach():
+            await subscribers.tick(bot)
+            return len(subscribers.chats)
+
+        assert c.get("/test-detach").json() == 0
+        bot.send_message.assert_awaited_once()
         assert c.post(login, json=signed("c")).status_code == 400
 
 

@@ -69,7 +69,9 @@ def build_dispatcher(url=None, subscriptions=None):
     from aiogram import Dispatcher, F
     from aiogram.filters import Command
 
-    dispatcher = Dispatcher()
+    from aiogram.fsm.storage.memory import SimpleEventIsolation
+
+    dispatcher = Dispatcher(events_isolation=SimpleEventIsolation())
 
     async def guide(message):
         private = message.chat.type == "private"
