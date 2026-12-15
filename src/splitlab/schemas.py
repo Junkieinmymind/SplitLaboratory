@@ -209,5 +209,3 @@ class ProductResponse(BaseModel):
     price: str
     is_active: bool
     version: int
-
-
