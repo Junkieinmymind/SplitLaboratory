@@ -141,7 +141,9 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 
 ## Командные AI-агенты
 
-В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
+В команде четыре участника и шесть профилей в `.github/agents/`. @Junkieinmymind ведёт продукт и Telegram UX, @susejjj отвечает за Frontend и Risk & Data, @KotesNaiomnik за Backend и AI Integration, @kraxmal123097 за QA и DevOps.
+
+Начните с [инструкции для команды](docs/TEAM_START.md) и [таблицы задач и ревью](docs/TEAM_ROLES.md). Для браузера выбирайте [Frontend](.github/agents/frontend.agent.md), для бота выбирайте [Telegram UX](.github/agents/telegram-ux.agent.md).
 
 Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между агентами — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
 
@@ -157,4 +159,4 @@ Underwriter v1 рассчитывает лимит в копейках; LLM мо
 
 ## Целевая спецификация MVP
 
-Утверждённая Product Owner целевая архитектура, схема БД и будущий API v1 находятся в [docs/mvp-spec/](docs/mvp-spec/README.md). Это целевое состояние, а не утверждение, что все функции уже реализованы. Реализации C1/C2/C5 и доменных модулей пока нет.
+[Спецификация MVP](docs/mvp-spec/README.md) описывает целевые контракты. В main уже есть C1 Auth, C2 opt-in, C5, API v1 и веб-интерфейс. Подробности и ограничения собраны в [текущем состоянии](docs/agent-context/CURRENT_STATE.md).

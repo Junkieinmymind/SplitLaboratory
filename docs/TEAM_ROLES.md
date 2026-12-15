@@ -1,32 +1,23 @@
-# Распределение работы для команды из шести человек
+# Команда SplitLab
 
-| Участник | Роль | Ответственность | AI-профиль |
+Работаем вчетвером. Основные направления и первая очередь на 15 декабря 2026 года приведены ниже. Текущий статус и исполнителя конкретной задачи проверяйте в GitHub Issues.
+
+| Участник | Основной профиль | Задача | Ревью |
 |---|---|---|---|
-| Product Owner / Team Lead | Человек-координатор | Ценность продукта, приоритеты, backlog, решения по спорным изменениям, защита | Принимает решения и merge |
-| @Ksenia-chop | Backend Developer | FastAPI, контракты, Tortoise ORM, SQLite, интеграция | [Backend Engineer](../.github/agents/backend-engineer.agent.md) |
-| @susejjj | Risk & Data Analyst | Формула лимита, синтетические данные, метрики, объяснимость | [Risk & Data Analyst](../.github/agents/risk-data-analyst.agent.md) |
-| @KotesNaiomnik | AI Engineer | GigaChat, LangGraph, промпты, Reminder Agent, ограничения LLM | [AI Integration Engineer](../.github/agents/ai-integration-engineer.agent.md) |
-| @LirikaLis | Frontend / Telegram UX | Веб-интерфейс, Telegram-бот, пользовательские сценарии | [Frontend & Telegram UX](../.github/agents/frontend-telegram-ux.agent.md) |
-| @kraxmal123097 | QA / DevOps | Тесты, Docker, CI, регрессия, надёжность демо | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) |
+| @Junkieinmymind | [Telegram UX](../.github/agents/telegram-ux.agent.md) | [#31](https://github.com/Junkieinmymind/SplitLaboratory/issues/31) Добавить /help и подсказку для неизвестной команды | @susejjj |
+| @susejjj | [Frontend](../.github/agents/frontend.agent.md) | [#32](https://github.com/Junkieinmymind/SplitLaboratory/issues/32) Добавить навигацию по истории операций кошелька | @Junkieinmymind |
+| @KotesNaiomnik | [Backend Engineer](../.github/agents/backend-engineer.agent.md) | [#33](https://github.com/Junkieinmymind/SplitLaboratory/issues/33) Стабилизировать пагинацию журнала кошелька | @kraxmal123097 |
+| @kraxmal123097 | [QA & DevOps Engineer](../.github/agents/qa-devops-engineer.agent.md) | [#34](https://github.com/Junkieinmymind/SplitLaboratory/issues/34) Проверить переходы между страницами платежей без сети | @susejjj |
 
-## GitHub-доступ
+## Поддержка существующих модулей
 
-На 04.12.2026 проверено:
-- @susejjj — Write.
-- @ksenia-chop — Write.
-- @kraxmal123097 — Write.
-- @LirikaLis — Write.
-- Все пять участников, включая @KotesNaiomnik, имеют Write.
+- @Junkieinmymind сохраняет роль Product Owner, согласует приоритеты и отвечает за Telegram. Изменения бота проверяет другой участник.
+- @susejjj сопровождает [Risk & Data Analyst](../.github/agents/risk-data-analyst.agent.md) по [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3). Изменения формулы требуют согласования с Product Owner и независимой проверки тестов.
+- @KotesNaiomnik принимает [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) и сохраняет [AI Integration Engineer](../.github/agents/ai-integration-engineer.agent.md) по [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4). Сначала журнал, затем сверка оставшихся критериев по одному Issue за раз.
+- @kraxmal123097 сохраняет QA и DevOps. Берёт воспроизведение пограничных сценариев и проверку CI. Модульные тесты пишут сами авторы изменений.
 
-## Как работаем вместе
+## Границы изменений
 
-- Каждая задача оформляется GitHub Issue с владельцем-человеком, одним основным AI-профилем и критериями приёмки.
-- Каждый участник и его AI работают в отдельной ветке; изменения попадают в общую кодовую базу через Pull Request.
-- AI не заменяет владельца-человека: именно участник отвечает за проверку, тесты и передачу результата.
-- Контракты API заранее согласуются с Backend, Frontend и AI Engineer.
-- Изменения риск-формулы согласовываются с Product Owner и Risk & Data Analyst.
-- LLM не может изменять числовые поля решения или принимать решение вместо Python Risk Engine.
-- Общая файловая память — в `docs/agent-context/`; её источники истины и правила обновления описаны в [README](agent-context/README.md).
-- Не коммитить .env, токены, пароли и персональные данные.
+Веб-клиент находится в `src/splitlab/static/`, бот в `src/splitlab/telegram_bot.py`. Backend отвечает за API, ORM и транзакции. Изменения контракта обсуждаются с владельцами затронутых клиентов. Числовые решения принимает Python Risk Engine.
 
-Полный порядок координации и запуска профилей описан в [TEAM_AGENT_PROTOCOL.md](TEAM_AGENT_PROTOCOL.md) и [agent kickoff](agent-context/KICKOFF.md).
+[Порядок работы и передачи задач](TEAM_START.md) · [Протокол](TEAM_AGENT_PROTOCOL.md) · [Старт AI](agent-context/KICKOFF.md)

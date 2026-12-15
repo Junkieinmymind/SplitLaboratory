@@ -48,28 +48,11 @@ SplitLab — учебный BNPL-симулятор по кейсу «Купи �
 
 ## 4. Команда и текущее распределение ролей
 
-| Участник | Роль | Основная ответственность | Issue |
-|---|---|---|---|
-| Product Owner / Team Lead | У1 | Приоритеты, контракты, спорные решения, review и merge | #13 |
-| @Ksenia-chop | У2 Backend Engineer | Tortoise ORM, SQLite, схемы, транзакции, API, auth после согласия | #2 |
-| @susejjj | У3 Risk & Data Analyst | Risk Engine, reason-коды, 50 эталонных сценариев, аналитика | #3 |
-| @KotesNaiomnik | У4 AI Integration Engineer | Explainer/Reminder Agent, GigaChat, fallback, безопасные метаданные | #4 |
-| @LirikaLis | У5 Frontend / Telegram UX | Веб-интерфейс и Telegram-клиент; потребитель API | #5 |
-| @kraxmal123097 | У6 QA / DevOps | Unit/API/E2E, CI, Docker, тесты безопасности и миграций | #6 |
-
-Все пять участников имеют Write-доступ (проверено 04.12.2026). Роли и Issue закреплены в docs/TEAM_ROLES.md и GitHub.
+[Карта команды](../TEAM_ROLES.md) определяет ответственность за модули. Веб и Telegram ведут разные участники. Для конкретной задачи проверь Assignees и комментарии в Issue.
 
 ## 5. Ветки и интеграция
 
-Текущая интеграционная ветка — feature/agent-shared-memory. Пять рабочих веток участников созданы от неё:
-
-- @Ksenia-chop: feature/SL-backend-wallet-ledger
-- @susejjj: feature/SL-risk-independent-benchmark
-- @KotesNaiomnik: feature/SL-reminder-agent
-- @LirikaLis: feature/SL-frontend-wallet-reminders
-- @kraxmal123097: feature/SL-e2e-qa-docker
-
-Новая документационная ветка RFC: docs/mvp-spec-integration, PR направляется в feature/agent-shared-memory. Не основывать задачи на main, пока интеграционная цепочка PR #8 → #10 → #12 не интегрирована по отдельному решению PO. Не переписывать историю и не force-push.
+База новых веток и PR — main. См. [порядок передачи](../TEAM_START.md).
 
 ## 6. Архитектурные инварианты
 
