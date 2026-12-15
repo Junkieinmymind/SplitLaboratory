@@ -1,0 +1,6 @@
+# docker compose -f docker-compose.yml -f docker-compose.telegram.yml up --build
+services:
+  splitlab:
+    command: ["python", "-m", "splitlab", "--container", "--telegram"]
+    environment:
+      SPLITLAB_ENV: production

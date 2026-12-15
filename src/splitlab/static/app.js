@@ -16,6 +16,8 @@ let currentUser = null;
 let catalog = [];
 const paymentKeys = new Map();
 let topupRetry = null;
+let applicationRetry = null;
+let installmentPage = 1;
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -26,6 +28,7 @@ class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  const requestSession = accessToken;
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (accessToken) headers.Authorization = "Bearer " + accessToken;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -36,7 +39,10 @@ async function request(path, options = {}) {
     throw new ApiError(0, "NETWORK_ERROR", "Не удалось связаться с сервером. Проверь подключение и повтори запрос.");
   }
   let payload = {};
-  try { payload = await response.json(); } catch { /* non-JSON response */ }
+  try { payload = await response.json(); } catch {
+    if (response.ok) throw new ApiError(0, "INVALID_RESPONSE", "Ответ не получен полностью. Повтори запрос.");
+  }
+  if (requestSession && requestSession !== accessToken) throw new ApiError(401, "OLD_SESSION", "Сессия изменена.");
   if (!response.ok) {
     const error = payload.error || {};
     const code = error.code || "REQUEST_ERROR";
@@ -67,6 +73,7 @@ function showMessage(id, message, kind = "") {
   target.className = "form-message" + (kind ? " " + kind : "");
 }
 function errorText(error) {
+  if (error.code === "OLD_SESSION") return "";
   if (error.code === "AUTH_NOT_CONFIGURED") {
     return "Авторизация отключена на сервере. Настрой AUTH_JWT_SECRET (не менее 32 символов) в .env и перезапусти приложение.";
   }
@@ -103,9 +110,13 @@ function showWorkspace() {
   byId("user-name").textContent = currentUser.display_name || currentUser.username;
 }
 function clearSession() {
+  showMessage("tg-message", "");
   accessToken = null;
   currentUser = null;
+  resetProfile();
   paymentKeys.clear();
+  applicationRetry = null;
+  installmentPage = 1;
   topupRetry = null;
   byId("login-form").reset();
   byId("register-form").reset();
@@ -116,7 +127,10 @@ function clearSession() {
   byId("installments-list").replaceChildren();
   byId("transactions-list").replaceChildren();
   byId("reminders-list").replaceChildren();
+  byId("payment-summary").replaceChildren();
   byId("wallet-balance").textContent = "—";
+  byId("user-name").textContent = "";
+  for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
   byId("selected-product").textContent = "Сначала выбери товар в каталоге выше.";
@@ -153,7 +167,7 @@ function statusLabel(status) {
 }
 function reminderStatusLabel(status) {
   const labels = {
-    pending: "Черновик, ожидает отправки",
+    pending: "Требует внимания",
     sent: "Отправлено",
     failed: "Не отправлено",
     cancelled: "Отменено"
@@ -190,6 +204,139 @@ function selectProduct(product) {
   byId("application").scrollIntoView({ behavior: "smooth", block: "start" });
   showMessage("application-message", "Товар выбран. Заполни профиль и отправь заявку.");
 }
+const profileNames = ["income", "monthly_expenses", "existing_obligations"];
+let profileVersion = null;
+let profileRequest = 0;
+const profileForm = byId("profile-form");
+
+function resetProfile() {
+  profileRequest++;
+  profileVersion = null;
+  profileForm.reset();
+  for (const name of profileNames) delete profileForm.elements.namedItem(name).dataset.saved;
+  byId("profile-panel").open = false;
+  byId("profile-state").textContent = "Загрузка…";
+  byId("profile-save").textContent = "Сохранить псевдоним";
+  byId("profile-delete").hidden = true;
+  showMessage("profile-message", "");
+  toggleProfile(false);
+}
+
+function toggleProfile(busy) {
+  for (const control of profileForm.elements) {
+    control.disabled = busy || (profileVersion === null && control.id !== "profile-reload");
+  }
+}
+
+function readAmounts(form) {
+  const values = {};
+  for (const name of profileNames) {
+    const field = form.elements.namedItem(name);
+    if (!field.value || !field.checkValidity()) {
+      field.focus();
+      throw new Error("Заполни все три суммы вымышленными значениями от нуля.");
+    }
+    values[name] = moneyString(field.value);
+  }
+  return values;
+}
+
+async function loadProfile() {
+  const id = ++profileRequest;
+  toggleProfile(true);
+  try {
+    const result = await request("/users/me/profile");
+    if (id !== profileRequest) return;
+    profileVersion = result.version;
+    byId("profile-alias").value = result.display_name || "";
+    byId("user-name").textContent = result.display_name || currentUser.username;
+    for (const name of profileNames) {
+      const field = profileForm.elements.namedItem(name);
+      field.value = field.dataset.saved = result.profile?.[name] ?? "";
+    }
+    byId("profile-consent").checked = false;
+    byId("profile-save").textContent = "Сохранить псевдоним";
+    byId("profile-delete").hidden = !result.profile_storage_consent;
+    byId("profile-state").textContent = result.profile ? "Анкета сохранена" : "Анкета не сохранена";
+    showMessage("profile-message", "");
+  } catch (error) {
+    if (id !== profileRequest) return;
+    profileVersion = null;
+    byId("profile-state").textContent = "Повтори загрузку";
+    showMessage("profile-message", errorText(error), "error");
+  } finally {
+    if (id === profileRequest) toggleProfile(false);
+  }
+}
+
+async function updateProfile(remove) {
+  if (profileVersion === null) return;
+  const id = ++profileRequest;
+  const body = { version: profileVersion };
+  try {
+    if (remove) {
+      body.profile_storage_consent = false;
+    } else {
+      body.display_name = byId("profile-alias").value.trim() || null;
+      if (byId("profile-consent").checked) {
+        body.profile = readAmounts(profileForm);
+        body.profile_storage_consent = true;
+      } else if (profileNames.some(name => profileForm.elements.namedItem(name).value !==
+          (profileForm.elements.namedItem(name).dataset.saved || ""))) {
+        throw new Error("Для сохранения изменённых сумм отметь согласие или загрузи прежнюю анкету.");
+      }
+    }
+    toggleProfile(true);
+    const user = await request("/users/me", { method:"PATCH", body:JSON.stringify(body) });
+    if (id !== profileRequest) return;
+    currentUser = user;
+    profileVersion = user.version;
+    byId("user-name").textContent = user.display_name || user.username;
+    byId("profile-alias").value = user.display_name || "";
+    if (remove || body.profile) {
+      for (const name of profileNames) {
+        const field = profileForm.elements.namedItem(name);
+        field.value = field.dataset.saved = body.profile?.[name] ?? "";
+        if (remove) byId("application-form").elements.namedItem(name).value = "";
+      }
+      byId("profile-delete").hidden = remove;
+      byId("profile-state").textContent = remove ? "Анкета не сохранена" : "Анкета сохранена";
+    }
+    byId("profile-consent").checked = false;
+    byId("profile-save").textContent = "Сохранить псевдоним";
+    showMessage("profile-message", remove ? "Согласие отозвано. Анкета удалена." : "Изменения сохранены.", "success");
+  } catch (error) {
+    if (id !== profileRequest) return;
+    if (error.status === 409) profileVersion = null;
+    showMessage("profile-message", error.status === 409 ? "Профиль изменён в другой сессии. Нажми «Загрузить заново»." : errorText(error), "error");
+  } finally {
+    if (id === profileRequest) toggleProfile(false);
+  }
+}
+
+profileForm.addEventListener("submit", event => {
+  event.preventDefault();
+  updateProfile(false);
+});
+byId("profile-reload").addEventListener("click", loadProfile);
+byId("profile-consent").addEventListener("change", event => {
+  byId("profile-save").textContent = event.target.checked ? "Сохранить профиль" : "Сохранить псевдоним";
+});
+byId("profile-delete").addEventListener("click", () => {
+  if (window.confirm("Удалить сохранённую анкету и очистить суммы в заявке?")) updateProfile(true);
+});
+byId("profile-use").addEventListener("click", () => {
+  try {
+    const amounts = readAmounts(profileForm);
+    for (const name of profileNames) byId("application-form").elements.namedItem(name).value = amounts[name];
+    byId("decision-card").replaceChildren();
+    byId("limit-button").focus();
+    showMessage("application-message", "Суммы перенесены. Можно рассчитать лимит без покупки.", "success");
+  } catch (error) {
+    showMessage("profile-message", errorText(error), "error");
+  }
+});
+
 function renderDecision(data) {
   const card = byId("decision-card");
   card.replaceChildren();
@@ -203,7 +350,7 @@ function renderDecision(data) {
     ["Решение", statusLabel(decision.status || data.status || "pending")],
     ["Товар", (data.product && data.product.name) || (catalog.find((p) => p.product_id === byId("selected-product-id").value) || {}).name || "—"],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
-    ["Источник объяснения", decision.explanation_source || "template"]
+    ["Источник объяснения", data.explanation_source || decision.explanation_source || "template"]
   ];
   facts.forEach(([label, value]) => {
     const row = node("div", "metric-row");
@@ -211,7 +358,8 @@ function renderDecision(data) {
     row.append(node("b", "", value));
     card.append(row);
   });
-  if (decision.explanation) card.append(node("p", "explanation", decision.explanation));
+  const explanation = data.explanation || decision.explanation;
+  if (explanation) card.append(node("p", "explanation", explanation));
   if (decision.reason_code === "OVERDUE_ACTIVE") {
     card.append(node("p", "privacy-note", "Новая покупка заблокирована из-за фактического статуса активной просрочки."));
   }
@@ -227,6 +375,26 @@ function renderDecision(data) {
     card.append(node("p", "small-muted", "Заказ и график сохранены в учебной базе. Пополнение кошелька и погашение выполняются отдельно."));
   }
 }
+async function loadSummary() {
+  const panel = byId("payment-summary");
+  const stats = await request("/users/me/summary");
+  panel.replaceChildren();
+  if (!stats.total) return;
+  const items = [
+    ["Оплачено", stats.paid + " из " + stats.total],
+    ["Осталось внести", rubles(stats.outstanding)],
+    [stats.overdue ? "Старейший долг" : "Ближайшая дата",
+      stats.next_due ? stats.next_due + " · " + rubles(stats.next_total) : "Всё оплачено"],
+    ["С просрочкой сейчас", stats.overdue],
+    ["Оплачено с задержкой", stats.paid_late]
+  ];
+  for (const [label, value] of items) {
+    const row = node("div", "summary-cell");
+    row.append(node("span", "data-subtitle", label), node("strong", "", String(value)));
+    panel.append(row);
+  }
+}
+
 async function loadWallet() {
   const wallet = await request("/wallets/me");
   byId("wallet-balance").textContent = rubles(wallet.balance);
@@ -260,8 +428,9 @@ async function loadOrders() {
     container.append(row);
   });
 }
-async function loadInstallments() {
-  const result = await request("/installments?page=1&page_size=100");
+async function loadInstallments(page = installmentPage) {
+  const result = await request("/installments?page=" + page + "&page_size=100");
+  installmentPage = page;
   const container = byId("installments-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
@@ -286,6 +455,25 @@ async function loadInstallments() {
     }
     container.append(row);
   });
+  if (result.total > result.page_size) {
+    const pages = Math.ceil(result.total / result.page_size);
+    const nav = node("div", "data-row");
+    const go = (label, target) => {
+      const button = node("button", "small-action", label);
+      button.type = "button";
+      button.disabled = target < 1 || target > pages;
+      button.addEventListener("click", async () => {
+        try {
+          await loadInstallments(target);
+        } catch (error) {
+          showMessage("wallet-message", errorText(error), "error");
+        }
+      });
+      return button;
+    };
+    nav.append(go("Назад", page - 1), node("span", "", page + " / " + pages), go("Далее", page + 1));
+    container.append(nav);
+  }
 }
 async function loadTransactions() {
   const result = await request("/wallets/me/transactions?page=1&page_size=20");
@@ -307,11 +495,11 @@ async function loadTransactions() {
   });
 }
 async function loadReminders() {
-  const result = await request("/reminders?page=1&page_size=100");
+  const result = await request("/reminders?page=1&page_size=100&channel=inapp&status=pending");
   const container = byId("reminders-list");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
-    emptyState(container, "Сохранённых напоминаний пока нет. Автоматическое создание и отправка ещё не подключены.");
+    emptyState(container, "Нет просроченных платежей и взносов со сроком в ближайшие два дня.");
     return;
   }
   result.items.forEach((item) => {
@@ -327,7 +515,7 @@ async function loadReminders() {
 }
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
-    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders()
+    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ]);
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
@@ -336,6 +524,12 @@ async function refreshWorkspace() {
     showMessage("wallet-message", errorText(first), "error");
   } else {
     showMessage("wallet-message", "Данные кабинета обновлены.", "success");
+  }
+}
+async function refreshAfterSuccess(messageId, tasks) {
+  const results = await Promise.allSettled(tasks);
+  if (results.some((result) => result.status === "rejected") && accessToken) {
+    showMessage(messageId, "Операция выполнена. Данные обновлены частично. Нажми «Обновить», повторять операцию не нужно.", "success");
   }
 }
 async function payInstallment(installmentId, button) {
@@ -349,7 +543,7 @@ async function payInstallment(installmentId, button) {
     });
     paymentKeys.delete(installmentId);
     showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await Promise.all([loadWallet(), loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
     setButtonBusy(button, false);
@@ -361,15 +555,48 @@ async function enterWorkspace(token) {
     currentUser = await request("/auth/me");
     showWorkspace();
     showMessage("auth-message", "");
-    await refreshWorkspace();
+    await Promise.all([loadProfile(), refreshWorkspace()]);
     const dateInput = document.querySelector('input[name="first_due_date"]');
-    const due = new Date();
-    due.setDate(due.getDate() + 7);
-    dateInput.value = new Date(due.getTime() - due.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    dateInput.value = defaultDueDate();
   } catch (error) {
     clearSession();
     showAuth(errorText(error));
   }
+}
+
+// The server verifies signed launch data. The URL flag only affects layout.
+let launchData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+if (launchData) {
+  history.replaceState(null, "", location.pathname + location.search);
+  byId("tg-login").hidden = false;
+  byId("tg-pair").hidden = false;
+}
+
+async function telegramAction(action) {
+  const login = action === "login";
+  const unlink = action === "unpair";
+  const message = login ? "auth-message" : "tg-message";
+  const button = byId("tg-" + action);
+  if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
+    "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
+  setButtonBusy(button, true, "Проверяем…");
+  try {
+    const result = await request(login ? "/auth/telegram" : "/users/me/telegram", {
+      method: unlink ? "DELETE" : "POST",
+      body: unlink ? undefined : JSON.stringify({ init_data: launchData })
+    });
+    launchData = null;
+    byId("tg-login").hidden = byId("tg-pair").hidden = true;
+    if (login) await enterWorkspace(result.access_token);
+    else showMessage(message, unlink ? "Привязка удалена." : "Telegram привязан. Для напоминаний отправь /notify боту.", "success");
+  } catch (error) {
+    showMessage(message, error.code === "TELEGRAM_NOT_LINKED" ?
+      "Войди с паролем и привяжи Telegram в профиле." :
+      "Проверь привязку и заново открой приложение из личного чата с ботом.", "error");
+  } finally { setButtonBusy(button, false); }
+}
+for (const action of ["login", "pair", "unpair"]) {
+  byId("tg-" + action).addEventListener("click", () => telegramAction(action));
 }
 
 byId("show-login").addEventListener("click", () => setAuthMode("login"));
@@ -421,8 +648,8 @@ byId("register-form").addEventListener("submit", async (event) => {
 
 byId("logout-button").addEventListener("click", () => {
   clearSession();
-  showAuth("Ты вышел из аккаунта.");
   setAuthMode("login");
+  showAuth("Ты вышел из аккаунта.");
 });
 byId("refresh-button").addEventListener("click", refreshWorkspace);
 
@@ -442,8 +669,8 @@ byId("topup-form").addEventListener("submit", async (event) => {
     });
     topupRetry = null;
     form.reset();
-    await Promise.all([loadWallet(), loadTransactions()]);
     showMessage("wallet-message", "Виртуальный баланс пополнен на " + rubles(result.transaction.amount) + ".", "success");
+    await refreshAfterSuccess("wallet-message", [loadWallet(), loadTransactions()]);
   } catch (error) {
     showMessage("wallet-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
@@ -459,24 +686,20 @@ byId("limit-button").addEventListener("click", async () => {
       return;
     }
   }
-  const form = new FormData(applicationForm);
   const button = byId("limit-button");
   setButtonBusy(button, true, "Рассчитываем…");
   try {
-    const query = new URLSearchParams({
-      income: moneyString(form.get("income")),
-      monthly_expenses: moneyString(form.get("monthly_expenses")),
-      existing_obligations: moneyString(form.get("existing_obligations"))
+    const result = await request("/underwriting/me/limit", {
+      method: "POST", body: JSON.stringify(readAmounts(applicationForm))
     });
-    const result = await request("/underwriting/me/limit?" + query.toString());
     byId("decision-card").replaceChildren();
     byId("decision-card").append(node("span", "status-pill", "Предварительный расчёт"));
     byId("decision-card").append(node("div", "limit-number", rubles(result.available_limit)));
-    byId("decision-card").append(node("div", "result-meta", "Доступный учебный лимит"));
-    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
+    byId("decision-card").append(node("div", "result-meta", result.blocked_by_overdue ? "Расчётный лимит · покупки заблокированы" : "Доступный учебный лимит"));
+    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", ({no_history:"Платежей ещё нет",on_time:"Без задержек",late:"Были задержки"})[result.history_status] || result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
       const row = node("div", "metric-row");
       row.append(node("span", "", label));
-      row.append(node("b", "", typeof value === "string" && value.includes(".") ? rubles(value) : String(value)));
+      row.append(node("b", "", ["Свободный доход", "Базовый лимит"].includes(label) ? rubles(value) : String(value)));
       byId("decision-card").append(row);
     });
     byId("decision-card").append(node("p", "small-muted", result.notice));
@@ -508,25 +731,30 @@ byId("application-form").addEventListener("submit", async (event) => {
       profile_storage_consent: false,
       first_due_date: values.get("first_due_date")
     };
+    const body = JSON.stringify(payload);
+    if (!applicationRetry || applicationRetry.body !== body) {
+      applicationRetry = { body, key: makeKey("application") };
+    }
     const result = await request("/underwriting/applications", {
       method: "POST",
-      body: JSON.stringify(payload)
+      headers: { "Idempotency-Key": applicationRetry.key },
+      body
     });
+    applicationRetry = null;
     renderDecision(result);
     showMessage("application-message", result.order
       ? "Заявка одобрена: заказ и график сохранены."
       : "Решение сохранено. Новый заказ не создан.", result.order ? "success" : "error");
-    await Promise.all([loadOrders(), loadInstallments(), loadTransactions()]);
+    await refreshAfterSuccess("application-message", [loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()]);
   } catch (error) {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
 });
 
-const dueDateInput = document.querySelector('input[name="first_due_date"]');
-if (dueDateInput) {
+function defaultDueDate() {
   const date = new Date();
-  date.setDate(date.getDate() + 7);
-  dueDateInput.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() + 7);
+  return date.toISOString().slice(0, 10);
 }
 setAuthMode("login");
 showAuth();

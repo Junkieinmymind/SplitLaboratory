@@ -4,15 +4,17 @@
 
 > Только образовательный проект. Здесь нет реальных займов, кредитного скоринга, списаний или платёжных интеграций. Используйте исключительно синтетические данные.
 
+[Готовность к защите по кейсу Сбер 2, контрольный сценарий и план](docs/SBER2_ACCEPTANCE.md)
+
 ## Что уже реализовано
 
-- Веб-интерфейс (static HTML/CSS/JS): авторизация, виртуальный кошелёк, каталог, заявка и решение, история заказов, график из четырёх платежей, учебное погашение, ledger history и просмотр черновиков напоминаний.
+- Веб-интерфейс (static HTML/CSS/JS): авторизация, виртуальный кошелёк, каталог, заявка и решение, история заказов, график из четырёх платежей, учебное погашение, ledger history и сводка взносов и актуальные напоминания.
 - Детерминированный underwriting на Python и отдельный explainability-слой.
 - Опциональная интеграция GigaChat и оркестрация через LangGraph.
 - Шаблонный fallback — приложение запускается даже без API-ключа.
 - Симулятор распределяет сумму ровно на четыре платежа и показывает даты/задержки.
 - FastAPI, SQLite и Tortoise ORM: помимо demo_events, реализованы доменные модели виртуального кошелька, ledger, заказов, графиков, installments, payments, reminders и audit log. C1 Auth (Argon2/JWT, DB-backed роли и admin audit) и защищённые BNPL API v1 маршруты объединены в одном backend-контуре. Новые API покрывают каталог, limit quote, заявки, покупки, графики, погашения, историю операций и чтение напоминаний.
-- Reminder Agent: детерминированное формирование предстоящих/просроченных напоминаний, безопасный шаблонный fallback, опциональное перефразирование GigaChat и идемпотентное хранение по платежу/типу/каналу. Автоматической доставки пока нет.
+- Reminder Agent: детерминированное формирование предстоящих/просроченных напоминаний, безопасный шаблонный fallback, опциональное перефразирование GigaChat и идемпотентное хранение по платежу/типу/каналу. В кабинете появляются напоминания за два дня и при просрочке. В совместном режиме бот поддерживает добровольную подписку.
 - Дополнительный Telegram-бот на aiogram.
 - Docker, GitHub Actions, pytest и независимые синтетические benchmark fixtures.
 
@@ -30,12 +32,32 @@ uv sync --locked --extra dev
 Запуск приложения:
 
 ```bash
-uv run --locked uvicorn splitlab.api:app --reload
+uv run --locked python -m splitlab
 ```
 
 Открой http://127.0.0.1:8000. Документация API: http://127.0.0.1:8000/docs.
 
 Активация виртуального окружения вручную не требуется: `uv run` использует проектное окружение `.venv`.
+
+Для локальной демонстрации достаточно команды запуска из корня проекта с установленным uv. Она читает `.env`. В режиме development без секрета создаётся случайный ключ в памяти процесса. После перезапуска войди заново. Учебные аккаунты и баланс остаются в SQLite. При занятом порте добавь `--port 8001`.
+
+## Демонстрация без токена
+
+```bash
+uv run --locked python -m splitlab.showcase
+```
+
+Команда печатает семь шагов примера. [Сценарий показа](docs/DEMO_SCRIPT.md) объясняет, как проверить отдельную настоящую учебную покупку через кабинет.
+
+## Запуск внутри Telegram
+
+Пользователю достаточно открыть личный чат с ботом, отправить `/start` и нажать **Открыть SplitLab**. Внутри Telegram откроется компактная версия сайта. Для входа нужен учебный аккаунт SplitLab. Бот не запрашивает пароль в переписке.
+
+Владелец сервера один раз настраивает бота и публичный HTTPS-адрес. [Инструкция по запуску и проверке](docs/TELEGRAM.md).
+
+```bash
+uv run --locked --extra telegram python -m splitlab --telegram
+```
 
 ## Полная установка дополнительных модулей
 
@@ -43,7 +65,7 @@ uv run --locked uvicorn splitlab.api:app --reload
 
 ```bash
 uv sync --locked --all-extras
-cp .env.example .env
+cp -n .env.example .env
 ```
 
 Скопируй .env.example в .env. Для новых auth endpoints сгенерируй AUTH_JWT_SECRET командой python -c "import secrets; print(secrets.token_urlsafe(48))" и сохрани секрет только в локальном .env или secret store; минимум 32 символа. Для production задай SPLITLAB_ENV=production. Максимум учебного пополнения задаётся WALLET_MAX_TOPUP_MINOR (по умолчанию 10000000 копеек = 100000.00 ₽). Укажи GIGACHAT_CREDENTIALS при наличии разрешённого ключа API; без него Explainer использует шаблонный fallback. Для Telegram задай TELEGRAM_BOT_TOKEN.
@@ -90,17 +112,19 @@ uv run --locked python scripts/evaluate_demo_data.py
 
 ## Docker
 
+Compose публикует порт только на 127.0.0.1. Для локального запуска секрет создаётся на один процесс. Для постоянных сессий задай AUTH_JWT_SECRET в .env. Если порт занят, установи SPLITLAB_PORT=8001.
+
 ```bash
 docker compose up --build
 ```
 
-Приложение будет доступно на http://localhost:8000. Для сохранения счётчиков используется Docker volume. В образе зависимости устанавливаются из `uv.lock` в locked-режиме; Docker healthcheck проверяет приложение и соединение с SQLite.
+Приложение будет доступно на http://localhost:8000. Именованный том хранит SQLite с аккаунтами, заказами и учебными операциями. В образе зависимости устанавливаются из `uv.lock` в locked-режиме; Docker healthcheck проверяет приложение и соединение с SQLite.
 
 ## Database
 
 SQLite access is implemented with Tortoise ORM. The existing `demo_events` table remains mapped and preserved. PR #21 added domain models for `users`, consented synthetic `demo_profiles`, `products`, underwriting applications/decisions, `orders`, `payment_plans`, `installments`, `wallets`, append-only `wallet_transactions`, and `payments`. Reminder Agent integration adds a `reminders` table with a unique `(installment_id, kind, channel)` key. SQLite uses WAL, foreign-key enforcement and a busy timeout. The transactional operations live in `src/splitlab/bnpl.py` and cover virtual wallet creation/top-up, order and four-installment plan creation from an approved application, and owner-scoped installment repayment with idempotency and atomic ledger/balance updates. `src/splitlab/reminders.py` persists a planned reminder only after rechecking the installment owner, current status, amount and due date; the database key makes retries idempotent and keeps in-app and Telegram records distinct.
 
-**API v1 и границы использования:** C1 Auth реализован (Argon2/JWT, DB-backed role/active checks, operator-only admin seed). Защищённые BNPL v1 endpoints используют DB-backed identity и не принимают user_id от клиента. Доступны виртуальный кошелёк и ограниченное идемпотентное пополнение, каталог, расчёт лимита в копейках, заявки и решения, создание заказа с четырьмя платежами, ручное учебное погашение из виртуального баланса, ledger/payment history и чтение напоминаний. C2 synthetic profile сохраняется только с явным opt-in; отзыв согласия удаляет запись профиля и оставляет только audit metadata. C5 блокирует новую заявку, если backend уже установил status=overdue; дата сама по себе не меняет статус. Внешний money формат — string с двумя знаками, внутренний — integer kopecks. Legacy /api/assess оставлен без изменений и по-прежнему принимает целые рубли; новая v1 использует отдельный minor-unit Risk Engine. Legacy /api/* сохранён для обратной совместимости. PR #28 merged в main 13.12.2026: основной веб-путь использует защищённые /api/v1 endpoints. Напоминания сохраняются как pending drafts и доступны на чтение; scheduler и фоновая Telegram-доставка не реализованы. Нет реальных денег и платёжных интеграций. Версионируемые DB migrations всё ещё нужны до развития схемы на уже развёрнутых непустых БД.
+**API v1 и границы использования:** C1 Auth реализован (Argon2/JWT, DB-backed role/active checks, operator-only admin seed). Защищённые BNPL v1 endpoints используют DB-backed identity и не принимают user_id от клиента. Доступны виртуальный кошелёк и ограниченное идемпотентное пополнение, каталог, расчёт лимита в копейках, заявки и решения, создание заказа с четырьмя платежами, ручное учебное погашение из виртуального баланса, ledger/payment history и чтение напоминаний. C2 synthetic profile сохраняется только с явным opt-in; отзыв согласия удаляет запись профиля и оставляет только audit metadata. C5 блокирует новую заявку, если backend уже установил status=overdue; дата сама по себе не меняет статус. Внешний money формат — string с двумя знаками, внутренний — integer kopecks. Legacy /api/assess оставлен без изменений и по-прежнему принимает целые рубли; новая v1 использует отдельный minor-unit Risk Engine. Legacy /api/* сохранён для обратной совместимости. PR #28 merged в main 13.12.2026: основной веб-путь использует защищённые /api/v1 endpoints. Статусы обновляются при работе с графиком и заявками. В режиме --telegram включается проверка подписок раз в минуту. Нет реальных денег и платёжных интеграций. Версионируемые DB migrations всё ещё нужны до развития схемы на уже развёрнутых непустых БД.
 
 ## API
 
@@ -114,7 +138,12 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 | POST | /api/v1/auth/register | Регистрация обычного пользователя |
 | POST | /api/v1/auth/login | Получение JWT Bearer token |
 | GET | /api/v1/auth/me | Текущая авторизованная учётная запись |
-| PATCH | /api/v1/users/me | Обновление псевдонима с version check |
+| GET | /api/v1/users/me/summary | Сводка платежей по всем страницам |
+| POST | /api/v1/auth/telegram | Вход после привязки в настроенном Mini App |
+| POST / DELETE | /api/v1/users/me/telegram | Привязка и отвязка Telegram |
+| GET | /api/v1/users/me/profile | Личный псевдоним, версия и сохранённая учебная анкета |
+| PATCH | /api/v1/users/me | Псевдоним, сохранение анкеты с согласием или её удаление с проверкой версии |
+| POST | /api/v1/underwriting/me/limit | Разовый расчёт по трём суммам в теле запроса без сохранения |
 | GET | /api/v1/admin/users | Список пользователей (admin only) |
 | PATCH | /api/v1/admin/users/{user_id} | Отключение пользователя с audit log (admin only) |
 
@@ -141,7 +170,9 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 
 ## Командные AI-агенты
 
-В репозитории подготовлены пять профильных Copilot agents: Backend Engineer, Risk & Data Analyst, AI Integration Engineer, Frontend & Telegram UX и QA & DevOps Engineer. Профили лежат в .github/agents/.
+В команде четыре участника и шесть профилей в `.github/agents/`. @Junkieinmymind ведёт продукт и Telegram UX, @susejjj отвечает за Frontend и Risk & Data, @KotesNaiomnik за Backend и AI Integration, @kraxmal123097 за QA и DevOps.
+
+Начните с [инструкции для команды](docs/TEAM_START.md) и [таблицы задач и ревью](docs/TEAM_ROLES.md). Для браузера выбирайте [Frontend](.github/agents/frontend.agent.md), для бота выбирайте [Telegram UX](.github/agents/telegram-ux.agent.md).
 
 Как запускать их в GitHub Copilot или подключать к другим AI-инструментам, как распределять задачи и передавать результаты между агентами — см. [протокол совместной работы](docs/TEAM_AGENT_PROTOCOL.md), [шаблон задачи](docs/AGENT_TASK_TEMPLATE.md) и [шаблон передачи](docs/AGENT_HANDOFF_TEMPLATE.md).
 
@@ -157,4 +188,4 @@ Underwriter v1 рассчитывает лимит в копейках; LLM мо
 
 ## Целевая спецификация MVP
 
-Утверждённая Product Owner целевая архитектура, схема БД и будущий API v1 находятся в [docs/mvp-spec/](docs/mvp-spec/README.md). Это целевое состояние, а не утверждение, что все функции уже реализованы. Реализации C1/C2/C5 и доменных модулей пока нет.
+[Спецификация MVP](docs/mvp-spec/README.md) описывает целевые контракты. В main уже есть C1 Auth, C2 opt-in, C5, API v1 и веб-интерфейс. Подробности и ограничения собраны в [текущем состоянии](docs/agent-context/CURRENT_STATE.md).

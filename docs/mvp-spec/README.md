@@ -22,7 +22,7 @@
 ## Текущая основа, которую сохраняем
 
 - Репозиторий: [SplitLaboratory](https://github.com/Junkieinmymind/SplitLaboratory).
-- Текущая интеграционная база: feature/agent-shared-memory.
+- Базовая ветка для новых задач — main. См. [карту команды](../TEAM_ROLES.md).
 - Python: 3.12 по .python-version и Docker.
 - Backend: FastAPI + Pydantic.
 - Хранение: SQLite; Tortoise ORM используется для существующей таблицы demo_events в интеграционной цепочке PR #10.

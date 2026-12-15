@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> Последняя проверка: 13 декабря 2026 года. PR #20/#21/#23/#25/#27/#28/#29 объединены в main. PR #28 добавил authenticated frontend workspace; PR #29 — full API E2E и authenticated Docker restart smoke. Final PR CI #29: 81 pytest passed (1 warning), Ruff, node --check, wheel и Docker smoke успешны. Merge commit #29: e572a05950a7de352b71d8276d105b0cc714adbb. Post-merge main CI выполняется.
+> Срез PR #42 от 15 декабря 2026 года объединяет #30, #35, #36 и #37. См. [план](../ROADMAP.md), [запуск](../../README.md) и [бота](../TELEGRAM.md). Ниже сохранена история основной ветки до объединения.
 
 ## 1. Назначение продукта
 
@@ -99,55 +99,20 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 | [#28](https://github.com/Junkieinmymind/SplitLaboratory/pull/28) | `feature/SL-05-frontend-wallet-ui` → `main` | **Merged 13.12.2026** (`151b10e812d80f25a04f96f32724620a182f6e00`) | Authenticated static UI: auth, wallet, catalog, application, order history, installments, ledger and reminder reads |
 | [#29](https://github.com/Junkieinmymind/SplitLaboratory/pull/29) | `feature/SL-06-full-bnpl-e2e` → `main` | **Merged 13.12.2026** (`e572a05950a7de352b71d8276d105b0cc714adbb`) | API E2E across app restart and authenticated Docker smoke with SQLite volume persistence |
 
-`feature/agent-shared-memory` остаётся общей интеграционной веткой команды. PR #18 был объединён в audit-ветку PR #15, PR #15 — в `feature/agent-shared-memory`, а затем сама интеграционная ветка вошла в `main` через PR #12 → #10 → #8 → #1 05.12.2026. Исходные PR участников #16/#17 оставлены открытыми, чтобы сохранить историю и авторство; их дублирующие QA/Risk-изменения уже покрыты консолидированным кодом в `main`.
-
-Рабочие ветки участников созданы 04.12.2026 от `feature/agent-shared-memory`; их PR должны быть направлены обратно в эту интеграционную ветку:
-
-| Участник | Рабочая ветка | Issue |
-|---|---|---|
-| @Ksenia-chop | `feature/SL-backend-wallet-ledger` | #2 |
-| @susejjj | `feature/SL-risk-independent-benchmark` | #3 |
-| @KotesNaiomnik | `feature/SL-reminder-agent` | #4 |
-| @LirikaLis | `feature/SL-frontend-wallet-reminders` (stale) | #5 closed via maintainer PR #28; original participant branch preserved |
-| @kraxmal123097 | `feature/SL-e2e-qa-docker` | #6 |
-
-Цепочка интеграции завершена в обратном порядке зависимостей: PR #12 → PR #10 → PR #8 → PR #1. Все четыре PR закрыты как merged; `main` теперь содержит приложение, uv/uv.lock, Tortoise ORM, общую файловую память AI-агентов и аудиторские/QA-исправления PR #15/#18. Все пять веток участников продолжают базироваться на `feature/agent-shared-memory`; их будущие PR следует направлять в эту интеграционную ветку, а не создавать параллельные копии уже слитой цепочки.
+Ветки в таблице выше относятся к истории PR. База новых изменений — main.
 
 ## 7. Issues и владельцы
 
-| Issue | Направление | Человек-владелец | Состояние на дату проверки |
-|---|---|---|---|
-| [#2](https://github.com/Junkieinmymind/SplitLaboratory/issues/2) | Backend: счета, покупки, платежи, ledger | @Ksenia-chop | Backend/API and frontend paths integrated via PR #21/#25/#27/#28; remains open for safe SQLite migration strategy and any additional transaction rollback requirements |
-| [#3](https://github.com/Junkieinmymind/SplitLaboratory/issues/3) | Независимые 50 тест-кейсов и метрики | @susejjj | Open; исполняемая реализация консолидирована в feature через PR #15/#18; авторский PR #17 открыт |
-| [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4) | Reminder Agent | @KotesNaiomnik | Open; core/persistence/read API in main via #20/#23/#27; remaining is generation trigger/UI and an explicit decision on reminder scheduling/delivery |
-| [#5](https://github.com/Junkieinmymind/SplitLaboratory/issues/5) | Frontend/Telegram: баланс, график, напоминания | @LirikaLis | **Closed 13.12.2026**; accepted static UI/API integration in PR #28. Browser Playwright E2E is optional follow-up, not a blocking criterion |
-| [#6](https://github.com/Junkieinmymind/SplitLaboratory/issues/6) | QA/DevOps: E2E и Docker smoke test | @kraxmal123097 | **Closed 13.12.2026** via PR #29; participant PR #16 remains open and untouched |
-| [#11](https://github.com/Junkieinmymind/SplitLaboratory/issues/11) | Общая файловая память и onboarding AI | Product Owner | **Closed 05.12.2026**; PR #12 включён в `main` |
-
-Текущая проверка разрешений:
-- @susejjj — Write.
-- @ksenia-chop — Write.
-- @kraxmal123097 — Write.
-- @LirikaLis — Write.
-- @KotesNaiomnik — Write (проверено 04.12.2026).
-
-Проверка 04.12.2026: все пять участников имеют Write-доступ. Issue #6 назначен @kraxmal123097.
+Обновление от 15 декабря 2026 года. [Распределение задач и ревью](../TEAM_ROLES.md) охватывает #31–#34. Остаток по #2 и #4 ведёт @KotesNaiomnik, по #3 — @susejjj. #5 и #6 закрыты. Для проверки статуса см. [открытые задачи](https://github.com/Junkieinmymind/SplitLaboratory/issues).
 
 ## 8. Ролевые AI-профили
 
-Пять профилей лежат в `.github/agents/`:
-- `backend-engineer.agent.md`
-- `risk-data-analyst.agent.md`
-- `ai-integration-engineer.agent.md`
-- `frontend-telegram-ux.agent.md`
-- `qa-devops-engineer.agent.md`
-
-Это профили поведения и области ответственности, а не автоматически запущенные процессы. Каждый участник должен открыть репозиторий в поддерживаемом IDE, выбрать профиль и передать ему свой Issue либо скопировать профиль в свой AI-инструмент. Координация происходит через GitHub Issues, ветки, PR и общую файловую память.
+[Старт по Issue](KICKOFF.md) помогает выбрать один из шести профилей. Для веба и Telegram используются отдельные инструкции.
 
 ## 9. Известные ограничения и незакрытые пробелы
 
-- Reminder Agent core и pending reminder persistence находятся в main после PR #20/#23; owner-scoped read API — после PR #27. PR #28 добавляет отображение reminders в UI; создание/trigger, scheduler и delivery ещё отсутствуют.
-- Доменные таблицы/сервисы для virtual wallets, top-ups, orders, plans, installments, payments и ledger находятся в main после PR #21; C1 Auth — после PR #25; protected BNPL API v1 — после PR #27; authenticated UI — после PR #28. API E2E и Docker persistence checks интегрированы PR #29. Browser E2E через Chromium всё ещё не настроен.
+- API сверяет активные графики по UTC. Доставка в Telegram доступна по подписке в совместном режиме. Персональное управление датой остаётся в #41.
+- Доменные таблицы/сервисы для virtual wallets, top-ups, orders, plans, installments, payments и ledger находятся в main после PR #21; C1 Auth — после PR #25; protected BNPL API v1 — после PR #27; authenticated UI — после PR #28. API E2E и Docker persistence checks интегрированы PR #29. В #42 добавлена проверка Chrome через WebDriver с настоящим API.
 - В `main` 50 expected labels frozen, добавлены 9 boundary cases, evaluator сравнивает фактические ответы с эталоном; генератор больше не вызывает `calculate_limit`. CI подтвердил 59/59 rule-conformance.
 - Формула лимита — учебная эвристика, не банковская политика.
 - GigaChat и Telegram требуют credentials и не считаются live-проверенными только потому, что адаптеры присутствуют.

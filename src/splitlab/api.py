@@ -191,7 +191,11 @@ def create_app(
     )
     auth_router, current_user, require_admin = create_auth_router(secret, token_ttl)
     application.include_router(auth_router)
-    application.include_router(create_bnpl_router(current_user, require_admin))
+    if auth_ready and settings.telegram_bot_token:
+        from splitlab.telegram_access import telegram_router
+
+        application.include_router(telegram_router(settings.telegram_bot_token, secret, token_ttl, current_user))
+    application.include_router(create_bnpl_router(current_user, require_admin, secret))
     application.state.get_current_user = current_user
     application.state.require_admin = require_admin
 

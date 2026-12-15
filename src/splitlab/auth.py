@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError
@@ -16,7 +16,7 @@ from tortoise.transactions import in_transaction
 from pwdlib import PasswordHash
 
 from splitlab.models import AuditLog, DemoProfile, User, Wallet
-from splitlab.money import parse_money
+from splitlab.money import format_money, parse_money
 from splitlab.schemas import (
     AuthLoginRequest,
     AuthRegisterRequest,
@@ -206,6 +206,26 @@ def create_auth_router(
     @router.get("/auth/me", response_model=UserResponse)
     async def auth_me(user: User = Depends(get_current_user)) -> dict[str, object]:
         return _user_payload(user)
+
+    @router.get("/users/me/profile")
+    async def read_my_profile(response: Response, current: User = Depends(get_current_user)):
+        """Only the account owner can retrieve the synthetic profile."""
+        response.headers["Cache-Control"] = "no-store"
+        async with in_transaction() as connection:
+            user = await User.filter(user_id=current.user_id, is_active=True).using_db(connection).first()
+            if user is None:
+                raise _unauthorized()
+            saved = await DemoProfile.filter(user_id=user.user_id).using_db(connection).first()
+            return {
+                "display_name": user.display_name,
+                "version": user.version,
+                "profile_storage_consent": saved is not None,
+                "profile": None if saved is None else {
+                    "income": format_money(saved.monthly_income_minor),
+                    "monthly_expenses": format_money(saved.monthly_expenses_minor),
+                    "existing_obligations": format_money(saved.monthly_obligations_minor),
+                },
+            }
 
     @router.patch("/users/me", response_model=UserResponse)
     async def update_me(

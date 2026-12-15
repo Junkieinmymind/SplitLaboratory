@@ -19,7 +19,7 @@ class DemoEvent(Model):
 
 
 class User(Model):
-    """Local demo account. Authentication endpoints are added in the auth stage."""
+    """Local demo account. Roles and active state are read from the database."""
 
     user_id = fields.CharField(max_length=36, primary_key=True)
     username = fields.CharField(max_length=64, unique=True)
@@ -357,6 +357,17 @@ class Reminder(Model):
 
 
 
+class ApplicationReplay(Model):
+    """Committed response for one user-scoped application request."""
+
+    request_id = fields.CharField(max_length=64, primary_key=True)
+    fingerprint = fields.CharField(max_length=64)
+    response = fields.JSONField()
+
+    class Meta:
+        table = "application_replays"
+
+
 class AuditLog(Model):
     """Append-only audit metadata for privileged account operations."""
 
@@ -376,3 +387,22 @@ class AuditLog(Model):
     class Meta:
         table = "audit_log"
         ordering = ["-created_at"]
+
+
+class TelegramLink(Model):
+    """The bot account is pseudonymised. No Telegram profile or chat history."""
+
+    identity = fields.CharField(max_length=64, primary_key=True)
+    user = fields.OneToOneField("models.User", related_name="telegram_link", on_delete=fields.CASCADE)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "telegram_links"
+
+
+class TelegramLaunch(Model):
+    signature = fields.CharField(max_length=64, primary_key=True)
+    used_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "telegram_launches"

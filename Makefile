@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: install install-all lock check-lock run test lint demo-data evaluate bot
+.PHONY: install install-all lock check-lock run test lint demo-data evaluate bot telegram
 
 install:
 	$(UV) sync --locked --extra dev
@@ -15,7 +15,7 @@ check-lock:
 	$(UV) lock --check
 
 run:
-	$(UV) run --locked uvicorn splitlab.api:app --reload
+	$(UV) run --locked python -m splitlab
 
 test:
 	$(UV) run --locked --extra dev pytest
@@ -31,3 +31,6 @@ evaluate:
 
 bot:
 	$(UV) run --locked --extra telegram python -m splitlab.telegram_bot
+
+telegram:
+	$(UV) run --locked --extra telegram python -m splitlab --telegram

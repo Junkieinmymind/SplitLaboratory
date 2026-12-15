@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 HistoryStatus = Literal["on_time", "no_history", "late"]
 MoneyString = str
@@ -25,11 +25,18 @@ class AssessmentRequest(BaseModel):
 class SimulationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    purchase_amount: int = Field(strict=True, gt=0, le=100_000_000)
+    purchase_amount: int = Field(strict=True, ge=4, le=100_000_000)
     first_payment_date: date
     late_days: list[StrictInt] = Field(
         default_factory=lambda: [0, 0, 0, 0], min_length=4, max_length=4
     )
+
+    @model_validator(mode="after")
+    def validate_calendar(self):
+        for index, delay in enumerate(self.late_days):
+            if self.first_payment_date > date.max - timedelta(days=7 * index + delay):
+                raise ValueError("Simulation exceeds the calendar range")
+        return self
 
     @field_validator("late_days")
     @classmethod
@@ -127,17 +134,13 @@ class UpdateMeRequest(BaseModel):
         value = value.strip()
         return value or None
 
-    @field_validator("profile")
-    @classmethod
-    def validate_consent_payload(cls, value: SyntheticProfileInput | None, info):
-        consent = info.data.get("profile_storage_consent")
-        if consent is True and value is None:
+    @model_validator(mode="after")
+    def validate_consent_payload(self):
+        if self.profile_storage_consent is True and self.profile is None:
             raise ValueError("profile is required when enabling profile storage consent")
-        if consent is False and value is not None:
-            raise ValueError("profile must be omitted when revoking profile storage consent")
-        if value is not None and consent is not True:
-            raise ValueError("profile values can only be sent with explicit storage consent")
-        return value
+        if self.profile is not None and self.profile_storage_consent is not True:
+            raise ValueError("profile values require explicit storage consent")
+        return self
 
 
 class DisableUserRequest(BaseModel):
@@ -169,12 +172,11 @@ class UnderwritingApplicationRequest(BaseModel):
     profile_storage_consent: StrictBool = False
     first_due_date: date | None = None
 
-    @field_validator("profile")
-    @classmethod
-    def require_profile_when_consenting(cls, value, info):
-        if info.data.get("profile_storage_consent") is True and value is None:
+    @model_validator(mode="after")
+    def require_profile_when_consenting(self):
+        if self.profile_storage_consent and self.profile is None:
             raise ValueError("profile is required when profile_storage_consent is true")
-        return value
+        return self
 
 
 class ProductCreateRequest(BaseModel):

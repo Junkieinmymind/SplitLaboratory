@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -43,17 +45,21 @@ from splitlab.schemas import (
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
+    SyntheticProfileInput,
     UnderwritingApplicationRequest,
     WalletTopUpRequest,
 )
 from splitlab.underwriting import (
+    replay_application,
     ENGINE_VERSION,
     RULESET_VERSION,
     RISK_CONFIG_SNAPSHOT,
     create_application_bundle,
     get_history_kind,
+    get_active_overdue,
 )
 from splitlab.risk import calculate_limit_minor
+from splitlab import timeline
 from splitlab.explanations import explain_decision_minor
 
 DEMO_NOTICE = (
@@ -216,9 +222,30 @@ def _risk_inputs(profile: dict[str, int]) -> dict[str, int]:
     }
 
 
-def create_bnpl_router(current_user_dependency, admin_dependency):
+def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | None):
     """Build the v1 domain router using the same DB-backed C1 identity as Auth."""
     router = APIRouter(prefix="/api/v1", tags=["BNPL"])
+
+    async def synced_user(user: User = Depends(current_user_dependency)):
+        await timeline.refresh_schedule(user.user_id)
+        return user
+
+    @router.get("/users/me/summary")
+    async def payment_summary(user: User = Depends(synced_user)):
+        rows = await Installment.filter(plan__user_id=user.user_id).exclude(plan__order__status="cancelled").values_list(
+            "status", "amount_minor", "due_date"
+        )
+        open_rows = [(due, amount) for state, amount, due in rows if state in {"pending", "overdue"}]
+        next_due = min((due for due, _ in open_rows), default=None)
+        return {
+            "total": len(rows),
+            "paid": sum(state in {"paid", "paid_late"} for state, _, _ in rows),
+            "paid_late": sum(state == "paid_late" for state, _, _ in rows),
+            "overdue": sum(state == "overdue" for state, _, _ in rows),
+            "outstanding": format_money(sum(amount for _, amount in open_rows)),
+            "next_due": next_due,
+            "next_total": format_money(sum(amount for due, amount in open_rows if due == next_due)),
+        }
 
     @router.get("/wallets/me")
     async def wallet_me(user: User = Depends(current_user_dependency)):
@@ -471,7 +498,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         income: str | None = None,
         monthly_expenses: str | None = None,
         existing_obligations: str | None = None,
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         supplied_values = (income, monthly_expenses, existing_obligations)
         if any(value is not None for value in supplied_values) and not all(
@@ -497,6 +524,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 )()
             )
         risk_profile = _risk_inputs(profile)
+        blocked = await get_active_overdue(user.user_id)
         history = await get_history_kind(user.user_id)
         decision = calculate_limit_minor(
             **risk_profile,
@@ -507,24 +535,58 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             "disposable_income": format_money(decision["disposable_income_minor"]),
             "baseline_limit": format_money(decision["baseline_limit_minor"]),
             "available_limit": format_money(decision["approved_limit_minor"]),
+            "blocked_by_overdue": blocked,
             "history_status": history,
             "history_multiplier": decision["history_multiplier"],
             "engine_version": ENGINE_VERSION,
             "ruleset_version": RULESET_VERSION,
-            "notice": "Лимит рассчитан по учебной эвристике и не является банковским решением.",
+            "notice": ("Покупки временно недоступны. Сначала погаси просроченный платёж."
+                       if blocked else "Учебный расчёт по доходу, расходам и истории платежей."),
         }
+
+    @router.post("/underwriting/me/limit")
+    async def preview_limit(
+        payload: SyntheticProfileInput,
+        user: User = Depends(synced_user),
+    ):
+        """One-off preview without putting synthetic amounts into URL logs."""
+        return await underwriting_limit(
+            income=payload.income,
+            monthly_expenses=payload.monthly_expenses,
+            existing_obligations=payload.existing_obligations,
+            user=user,
+        )
 
     @router.post("/underwriting/applications", status_code=201)
     async def create_application(
         payload: UnderwritingApplicationRequest,
-        user: User = Depends(current_user_dependency),
+        idempotency_key: str | None = Header(default=None, min_length=1, max_length=128),
+        user: User = Depends(synced_user),
     ):
+        replay = None
+        if idempotency_key is not None:
+            if not idempotency_key.strip():
+                raise _error(422, "VALIDATION_ERROR", "Empty Idempotency-Key")
+            if not secret:
+                raise _error(503, "AUTH_UNAVAILABLE", "Authentication unavailable")
+            request_id = hashlib.sha256(f"{user.user_id}:{idempotency_key}".encode()).hexdigest()
+            fingerprint = hmac.new(
+                secret.encode(), f"application:{request_id}:{payload.model_dump_json()}".encode(), "sha256"
+            ).hexdigest()
+            replay = (request_id, fingerprint)
+            try:
+                saved = await replay_application(*replay)
+            except ValueError as exc:
+                raise _error(409, "IDEMPOTENCY_CONFLICT", "Key reused with different data") from exc
+            if saved is not None:
+                return {**saved, "notice": DEMO_NOTICE}
+
         product = await Product.filter(
             product_id=payload.product_id, is_active=True
         ).first()
         if product is None:
             raise _error(404, "NOT_FOUND", "Product not found")
-        if product.price_minor <= 0:
+        if product.price_minor < 4:
             raise _error(422, "PRODUCT_INACTIVE", "Product price is invalid")
 
         consented_profile: dict[str, int] | None = None
@@ -545,10 +607,11 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         explanation, explanation_mode = await asyncio.to_thread(
             explain_decision_minor, risk_decision
         )
-        first_due_date = payload.first_due_date or (
-            datetime.now(UTC).date() + timedelta(days=7)
-        )
-        if first_due_date < datetime.now(UTC).date():
+        today = (await timeline.business_now(user.user_id)).date()
+        first_due_date = payload.first_due_date or (today + timedelta(days=7))
+        if first_due_date > date.max - timedelta(days=21):
+            raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
+        if first_due_date < today:
             raise _error(422, "VALIDATION_ERROR", "first_due_date cannot be in the past")
 
         try:
@@ -562,8 +625,11 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 explanation_source=explanation_mode,
                 first_due_date=first_due_date,
                 consented_profile=consented_profile,
+                replay=replay,
             )
         except ValueError as exc:
+            if str(exc) == "idempotency_conflict":
+                raise _error(409, "IDEMPOTENCY_CONFLICT", "Key reused with different data") from exc
             if str(exc) == "product_unavailable":
                 raise _error(422, "PRODUCT_INACTIVE", "Product is no longer available") from exc
             raise
@@ -573,7 +639,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def list_applications(
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         query = UnderwritingApplication.filter(user_id=user.user_id)
         total = await query.count()
@@ -592,7 +658,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     @router.get("/underwriting/applications/{application_id}")
     async def application_detail(
         application_id: str,
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         application = await UnderwritingApplication.filter(
             application_id=application_id,
@@ -606,7 +672,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def orders(
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         query = Order.filter(user_id=user.user_id)
         total = await query.count()
@@ -625,7 +691,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     @router.get("/orders/{order_id}")
     async def order_detail(
         order_id: str,
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         order = await Order.filter(order_id=order_id, user_id=user.user_id).first()
         if order is None:
@@ -662,7 +728,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def payment_plans(
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         query = PaymentPlan.filter(user_id=user.user_id)
         total = await query.count()
@@ -683,7 +749,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     @router.get("/payment-plans/{plan_id}")
     async def payment_plan_detail(
         plan_id: str,
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         return await _owned_plan_response(plan_id, user.user_id)
 
@@ -693,7 +759,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         due_date: date | None = None,
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         query = Installment.filter(plan__user_id=user.user_id)
         if status_filter:
@@ -704,7 +770,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             query = query.filter(due_date=due_date)
         total = await query.count()
         rows = await (
-            query.order_by("due_date", "sequence_no")
+            query.order_by("due_date", "sequence_no", "installment_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -725,7 +791,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     async def pay(
         installment_id: str,
         idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         try:
             result = await pay_installment(
@@ -733,6 +799,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
                 installment_id,
                 idempotency_key,
                 source="manual",
+                paid_at=await timeline.business_now(user.user_id),
             )
         except ResourceNotFound as exc:
             raise _error(404, "NOT_FOUND", str(exc)) from exc
@@ -788,7 +855,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
         channel: str | None = None,
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         query = Reminder.filter(user_id=user.user_id)
         if status_filter:
@@ -801,7 +868,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
             query = query.filter(channel=channel)
         total = await query.count()
         rows = await (
-            query.order_by("-scheduled_for")
+            query.order_by("-scheduled_for", "reminder_id")
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -828,7 +895,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency):
     @router.get("/reminders/{reminder_id}")
     async def reminder_detail(
         reminder_id: str,
-        user: User = Depends(current_user_dependency),
+        user: User = Depends(synced_user),
     ):
         row = await Reminder.filter(
             reminder_id=reminder_id,

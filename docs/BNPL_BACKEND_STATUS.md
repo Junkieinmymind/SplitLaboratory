@@ -59,18 +59,8 @@ Revoking consent deletes demo_profiles; audit_log records the consent action
 without storing the financial values. Without opt-in, values are used only for
 the current request.
 
-C5 checks only an installment already marked overdue by a trusted backend
-process. An active overdue installment causes a new application to be stored
-as rejected with OVERDUE_ACTIVE and prevents order/payment-plan creation. A
-past due_date alone never changes installment status.
+C5 blocks new purchases while an overdue installment exists. The server reconciles dates and active orders in timeline.py. Payment on the due date is on time. After a delayed payment the history multiplier changes. No late fee is charged.
 
-## Deliberate limitations
+## Runtime
 
-- The web UI still uses legacy /api/* routes; frontend migration to v1 is
-  separate work. The APIs can be exercised via /docs or authenticated clients.
-- Reminder endpoints read pending drafts. There is no scheduler, background
-  dispatch or real Telegram delivery yet.
-- No virtual clock, automatic debit, fees, payment provider, bank integration,
-  real money or real lending.
-- The current service uses additive Tortoise schema generation. Versioned
-  migrations and safe upgrade tests remain required.
+The web client uses API v1. A two-day window drives in-app reminders. Private Telegram notifications are opt-in and require combined mode. The payment summary aggregates the full account independently of pagination. No automatic debit, real transfers or lending. The personal date controls are tracked in #41. Existing SQLite tables still require a migration plan before changing their columns.

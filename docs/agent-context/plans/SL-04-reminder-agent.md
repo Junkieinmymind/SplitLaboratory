@@ -4,8 +4,7 @@
 - AI-профиль: `.github/agents/ai-integration-engineer.agent.md`
 - GitHub Issue: [#4](https://github.com/Junkieinmymind/SplitLaboratory/issues/4)
 - Статус плана: чистая логика Reminder Agent включена в main через PR #20;
-  модель `Reminder` и persistence service добавлены в backend PR #23. Public API,
-  frontend integration и доставка остаются следующими этапами.
+  модель `Reminder` и persistence service добавлены в backend PR #23. API и веб подключены через #27 и #28. Доставка отложена.
 
 ## Цель
 
@@ -97,28 +96,6 @@ uv 0.13.13, Python 3.12.16):
 выполняется на `ubuntu-latest`, где системный tzdata доступен. Это ограничение
 окружения, не связанное с изменениями Reminder Agent.
 
-## Открытые вопросы к Backend и Frontend (Issue #4)
+## Передача после интеграции
 
-1. Backend/Product Owner: какое значение `upcoming_window_days` утверждено и где оно
-   конфигурируется?
-2. Backend: какое точное правило `scheduled_for`?
-3. Frontend: какие поля in-app напоминания нужны интерфейсу?
-4. Frontend: какие данные нужны Telegram-клиенту для последующей интеграции?
-
-## Ограничения
-
-- Persistence pending reminders реализована в PR #23. API `/api/v1/reminders`,
-  подключение к UI и фоновая/реальная отправка пока не реализованы (Backend/Frontend).
-- D2 (автосписание, virtual clock) и D5 (фоновая отправка Telegram) не затрагивались.
-- Заблокированы до ответа Backend: точное правило `scheduled_for`, источник статуса
-  `cancelled`, производственное значение `upcoming_window_days`.
-
-## Следующий шаг
-
-Согласовать открытые вопросы в Issue #4 с @Ksenia-chop (Backend) и @LirikaLis
-(Frontend). Следующий шаг — добавить owner-scoped API `/api/v1/reminders` после Auth и подключить UI. Delivery/scheduler не запускать без отдельного согласованного контракта.
-
-
-## Интеграционный статус
-
-PR #20 перенаправлен на `main` 12.12.2026 после интеграции backend foundation PR #21. Перед слиянием обязателен повторный CI уже на актуальной базе `main`; само слияние этого чистого Reminder Agent core не закрывает Issue #4, поскольку persistence, API и интеграция остаются отдельными этапами.
+Ядро и хранение напоминаний вошли в main через #20 и #23. Чтение через API добавлено в #27, веб-интерфейс в #28. По #4 сверить оставшиеся критерии с тестами. Веб проверяет @susejjj, Telegram UX ведёт @Junkieinmymind. Автоматическую отправку и планировщик не включать.

@@ -1,0 +1,88 @@
+"""Exercise the local CI instance in Chrome using the runner's W3C WebDriver."""
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from urllib.request import Request, urlopen
+
+
+def call(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = Request("http://127.0.0.1:9515" + path, data=data,
+                      headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=30) as response:
+        return json.load(response)["value"]
+
+
+def test_browser():
+    for _ in range(50):
+        try:
+            if call("/status")["ready"]:
+                break
+        except OSError:
+            time.sleep(0.1)
+    options = {"browserName": "chrome", "goog:chromeOptions": {
+        "args": ["--headless", "--no-sandbox", "--window-size=390,844", "--disable-dev-shm-usage"]}}
+    session = call("/session", {"capabilities": {"alwaysMatch": options}})["sessionId"]
+    base = "/session/" + session
+    call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram"})
+
+    def js(code):
+        return call(base + "/execute/sync", {"script": "const q=s=>document.querySelector(s);" + code, "args": []})
+
+    def wait(expression):
+        for _ in range(100):
+            if js("return " + expression):
+                return
+            time.sleep(0.1)
+        raise AssertionError(expression + " " + str(js(
+            "return [...document.querySelectorAll('.form-message')].map(e=>e.textContent)")))
+
+    js("""
+       q('#show-register').click();
+       q('#register-form [name=username]').value='browser_demo';
+       q('#register-form [name=password]').value='browser fixture password';
+       q('#register-form button').click();
+    """)
+    wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled")
+    js("""
+       q('#profile-panel').open=true;
+       q('#profile-alias').value='Demo';
+       q('#profile-form [name=income]').value='90000';
+       q('#profile-form [name=monthly_expenses]').value='35000';
+       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-consent').click();
+       q('#profile-save').click();
+    """)
+    wait("!q('#profile-delete').hidden && q('#user-name').textContent==='Demo'")
+    js("""
+       q('#profile-use').click();
+       q('#topup-form [name=amount]').value='8000';
+       q('#topup-form button').click();
+    """)
+    wait("q('#transactions-list .data-row') && !q('#topup-form button').disabled")
+    js("""
+       [...document.querySelectorAll('.product-card')].find(e=>e.textContent.includes('наушники')).querySelector('button').click();
+       q('#application-form button[type=submit]').click();
+    """)
+    wait("q('#decision-card .explanation') && document.querySelectorAll('#installments-list button').length===4")
+    for remaining in [3, 2, 1, 0]:
+        js("q('#installments-list button').click()")
+        wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
+        wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
+    wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
+    js("q('#logout-button').click()")
+    wait("q('#workspace').hidden && !q('#profile-alias').value")
+    print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")
+
+
+if __name__ == "__main__":
+    driver = shutil.which("chromedriver") or os.path.join(os.environ["CHROMEWEBDRIVER"], "chromedriver")
+    process = subprocess.Popen([driver, "--port=9515"])
+    try:
+        test_browser()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
