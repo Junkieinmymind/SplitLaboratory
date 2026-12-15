@@ -37,6 +37,9 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: node --check src/splitlab/static/app.js
 
+      - name: Profile UI smoke with offline responses
+        run: python scripts/profile_smoke.py
+
       - name: Lint
         run: uv run --locked --extra dev ruff check src tests scripts
 
