@@ -483,3 +483,19 @@ def test_reminder_persistence_is_owner_scoped_idempotent_and_rechecks_facts(tmp_
             await Tortoise.close_connections()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reply", [
+    "Платёж 498.75 ₽ нужно внести до 2026-12-03.",
+    "Платёж 2 498.75 ₽ нужно внести до 2026-03-12.",
+    "Платёж 2 498.75 ₽ просрочен с 2026-12-03.",
+    "Платёж уже погашен.",
+    "Платёж 2 498.75 ₽ до 2026-12-03, штраф 2 ₽.",
+    "Платёж -2 498.75 ₽ до 2026-12-03.",
+    12,
+])
+def test_incomplete_or_rearranged_reminder_facts_fall_back(reply):
+    result = generate_reminder(_facts(), now=NOW, upcoming_window_days=WINDOW_DAYS,
+                               channel="inapp", completion=lambda _: reply)
+    assert result.text_mode == TEXT_MODE_FALLBACK
+    assert result.reminder.message_text == _template()

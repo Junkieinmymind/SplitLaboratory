@@ -42,7 +42,7 @@ def test_invalid_delay_list_is_rejected():
 def test_non_positive_amount_is_rejected():
     with pytest.raises(ValueError):
         split_into_four(0)
- 
+
 def test_boolean_values_are_rejected():
     with pytest.raises(ValueError):
         split_into_four(True)

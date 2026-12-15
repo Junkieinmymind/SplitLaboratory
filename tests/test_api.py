@@ -138,7 +138,7 @@ def test_event_metrics_persist_after_application_restart(tmp_path):
             "simulations": 0,
             "total_events": 1,
         }
- 
+
 def test_boolean_money_values_and_delays_are_rejected(tmp_path):
     with TestClient(create_app(tmp_path / "strict-values.sqlite3")) as client:
         assessment = _assessment_payload()

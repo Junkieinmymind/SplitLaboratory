@@ -3,8 +3,8 @@
 The agent turns trusted backend payment facts into a safe reminder payload.
 Every branching decision (``upcoming`` vs ``overdue``, skip rules) is plain
 Python and never depends on the LLM. GigaChat may only rephrase an already
-prepared template; it never sees or changes identifiers, amounts, dates or the
-payment status.
+prepared template. The prompt includes the synthetic amount, date and kind,
+but no user or installment identifiers. Backend fields are immutable.
 
 Design notes:
 
@@ -65,7 +65,6 @@ REASON_OUTSIDE_WINDOW = "outside_upcoming_window"
 REASON_CONFLICT = "status_due_date_conflict"
 REASON_UNKNOWN_STATUS = "unknown_status"
 
-_DIGITS_RE = re.compile(r"\d+")
 
 
 @dataclass(frozen=True)
@@ -266,9 +265,11 @@ def rephrase_text(
         return template_text, TEXT_MODE_FALLBACK
     if raw is None:
         return template_text, TEXT_MODE_TEMPLATE
+    if not isinstance(raw, str):
+        return template_text, TEXT_MODE_FALLBACK
     candidate = raw.strip()
     if not candidate or not _is_safe_rephrase(
-        candidate, amount_minor=amount_minor, due_date=due_date
+        candidate, kind=kind, amount_minor=amount_minor, due_date=due_date
     ):
         return template_text, TEXT_MODE_FALLBACK
     return candidate, TEXT_MODE_GIGACHAT
@@ -347,28 +348,23 @@ def _build_prompt(
     )
 
 
-def _is_safe_rephrase(candidate: str, *, amount_minor: int, due_date: date) -> bool:
-    """Conservative guard: reject text that introduces unknown numbers.
-
-    The structured fields are already immune to the model, so this only keeps the
-    free text from showing a wrong amount or date. Any unknown digit group sends
-    the message back to the deterministic template.
-    """
-    allowed = _allowed_digits(amount_minor=amount_minor, due_date=due_date)
-    return all(token in allowed for token in _DIGITS_RE.findall(candidate))
-
-
-def _allowed_digits(*, amount_minor: int, due_date: date) -> str:
-    values = [
-        str(amount_minor),
-        str(amount_minor // 100),
-        f"{amount_minor % 100:02d}",
-        due_date.strftime("%Y%m%d"),
-        due_date.strftime("%Y"),
-        due_date.strftime("%m"),
-        due_date.strftime("%d"),
-    ]
-    return "".join(values)
+def _is_safe_rephrase(candidate: str, *, kind: str, amount_minor: int, due_date: date) -> bool:
+    """Match complete amount/date tokens, never digit fragments or permutations."""
+    if len(candidate) > 400:
+        return False
+    text = " ".join(candidate.split()).replace(",", ".")
+    amount = format_amount_minor(amount_minor)
+    dates = (due_date.isoformat(), due_date.strftime("%d.%m.%Y"))
+    if kind == "upcoming" and "просроч" in text.lower():
+        return False
+    if kind == "overdue" and "просроч" not in text.lower():
+        return False
+    for value in (amount, amount.replace(" ", "").replace("₽", " ₽")):
+        for day in dates:
+            rest = text.replace(value, "", 1).replace(day, "", 1)
+            if value in text and day in text and not re.search(r"[\d₽−+-]", rest):
+                return True
+    return False
 
 
 def _gigachat_completion(prompt: str) -> str | None:
