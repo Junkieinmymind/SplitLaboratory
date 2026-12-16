@@ -758,6 +758,7 @@ async function advanceClock(days) {
     renderClock();
     syncClockApplicationDate(previousToday);
     const refreshed = await refreshClockViews();
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
     showMessage("clock-message", refreshed
       ? "Учебная дата изменена. График и напоминания обновлены."
       : "Дата изменена, но не все списки обновились. Нажми «Обновить»; перевод даты повторять не нужно.",
@@ -772,6 +773,7 @@ async function advanceClock(days) {
         const loaded = await readClock(session, generation);
         if (!loaded) return;
         const refreshed = await refreshClockViews();
+        if (session !== accessToken || generation !== clockSessionGeneration) return;
         const message = error.status === 409
           ? "Учебная дата изменилась в другой сессии. Текущее значение перечитано с сервера."
           : "Ответ на перевод не получен. Текущая дата перечитана с сервера; переход автоматически не повторялся.";
