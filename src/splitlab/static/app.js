@@ -21,11 +21,6 @@ const paymentKeys = new Map();
 let topupRetry = null;
 let applicationRetry = null;
 const lists = new Map();
-let clockVersion = null;
-let clockToday = null;
-let clockBusy = false;
-let clockRequest = 0;
-let clockSuggestedDueDate = null;
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -137,12 +132,6 @@ function clearSession() {
   paymentKeys.clear();
   applicationRetry = null;
   lists.clear();
-  clockRequest += 1;
-  clockVersion = null;
-  clockToday = null;
-  clockBusy = false;
-  clockSuggestedDueDate = null;
-  renderClock();
   topupRetry = null;
   byId("login-form").reset();
   byId("register-form").reset();
@@ -811,117 +800,6 @@ async function advanceClock(days) {
   }
 }
 
-function addCalendarDays(isoDate, days) {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-function formatClockDate(isoDate) {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Intl.DateTimeFormat("ru-RU", {
-    day: "numeric", month: "long", year: "numeric", timeZone: "UTC"
-  }).format(new Date(Date.UTC(year, month - 1, day)));
-}
-function renderClock() {
-  const date = byId("clock-today");
-  if (date) date.textContent = clockToday ? formatClockDate(clockToday) : "Дата недоступна";
-  for (const id of ["clock-advance-one", "clock-advance-seven"]) {
-    const button = byId(id);
-    if (button) button.disabled = !accessToken || clockBusy || !Number.isInteger(clockVersion);
-  }
-}
-function syncClockDateHint() {
-  const hint = byId("clock-date-hint");
-  if (!hint) return;
-  if (!clockToday) {
-    hint.textContent = "Предлагаемая дата появится после загрузки учебного календаря.";
-    return;
-  }
-  const suggested = addCalendarDays(clockToday, 7);
-  const input = document.querySelector('input[name="first_due_date"]');
-  if (input && (!input.value || input.value === clockSuggestedDueDate)) input.value = suggested;
-  clockSuggestedDueDate = suggested;
-  hint.textContent = "Учебная дата: " + formatClockDate(clockToday) +
-    ". Предлагаемая дата первого платежа: " + formatClockDate(suggested) + ".";
-}
-async function loadClock() {
-  const session = accessToken;
-  const requestId = ++clockRequest;
-  try {
-    const result = await request("/clock/me");
-    if (session !== accessToken || requestId !== clockRequest) return false;
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(result.today || "") ||
-        !Number.isInteger(result.version) || result.version < 1) {
-      throw new ApiError(0, "INVALID_RESPONSE", "Сервер вернул некорректную учебную дату.");
-    }
-    clockToday = result.today;
-    clockVersion = result.version;
-    renderClock();
-    syncClockDateHint();
-    return true;
-  } catch (error) {
-    if (session !== accessToken || error.code === "OLD_SESSION") return false;
-    showMessage("clock-message", errorText(error), "error");
-    renderClock();
-    return false;
-  }
-}
-async function advanceClock(days) {
-  if (clockBusy || !Number.isInteger(clockVersion) || !accessToken) return;
-  const session = accessToken;
-  const version = clockVersion;
-  clockBusy = true;
-  renderClock();
-  showMessage("clock-message", "Переводим учебную дату…");
-  try {
-    const result = await request("/clock/me/advance", {
-      method: "POST",
-      body: JSON.stringify({days, version})
-    });
-    if (session !== accessToken) return;
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(result.today || "") ||
-        !Number.isInteger(result.version) || result.version <= version) {
-      throw new ApiError(0, "INVALID_RESPONSE", "Не удалось подтвердить новую учебную дату.");
-    }
-    clockToday = result.today;
-    clockVersion = result.version;
-    renderClock();
-    syncClockDateHint();
-    showMessage("clock-message", "Учебная дата обновлена. Синхронизируем график и напоминания…", "success");
-    const results = await Promise.allSettled([loadInstallments(1), loadReminders(1), loadSummary()]);
-    if (session !== accessToken) return;
-    if (results.some(item => item.status === "rejected")) {
-      showMessage("clock-message", "Дата обновлена, но часть данных кабинета не загрузилась. Используй «Обновить» для повторной загрузки.", "error");
-    } else {
-      showMessage("clock-message", "Учебная дата и данные графика обновлены.", "success");
-    }
-  } catch (error) {
-    if (session !== accessToken || error.code === "OLD_SESSION") return;
-    if (error.status === 409 || error.status === 0 || error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE") {
-      showMessage("clock-message", "Ответ на перевод не подтверждён. Перечитываем учебную дату; повторного перевода не будет…");
-      const reloaded = await loadClock();
-      if (session !== accessToken) return;
-      if (reloaded) {
-        const results = await Promise.allSettled([loadInstallments(1), loadReminders(1), loadSummary()]);
-        if (results.some(item => item.status === "rejected")) {
-          showMessage("clock-message", "Актуальная дата загружена, но часть графика не обновилась.", "error");
-        } else {
-          showMessage("clock-message", error.status === 409
-            ? "Дата уже была изменена другим запросом. Актуальное состояние загружено."
-            : "Проверили результат на сервере и загрузили актуальную дату.", "success");
-        }
-      }
-    } else {
-      showMessage("clock-message", errorText(error), "error");
-    }
-  } finally {
-    if (session === accessToken) {
-      clockBusy = false;
-      renderClock();
-    }
-  }
-}
-byId("clock-advance-one").addEventListener("click", () => advanceClock(1));
-byId("clock-advance-seven").addEventListener("click", () => advanceClock(7));
 
 async function refreshWorkspace() {
   const tasks = await Promise.allSettled([
@@ -967,7 +845,7 @@ async function enterWorkspace(token) {
     updateShortcut();
     void loadTelegram();
     showMessage("auth-message", "");
-    await Promise.all([loadProfile(), refreshWorkspace(), loadClock()]);
+    await Promise.all([loadProfile(), refreshWorkspace()]);
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
     if (!dateInput.value && clockState) dateInput.value = defaultDueDate();
