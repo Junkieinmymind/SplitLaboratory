@@ -105,6 +105,25 @@ def test_browser():
         wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
         wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
     wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
+    wait("!q('#application-form button[type=submit]').disabled")
+    js("""
+       [...document.querySelectorAll('.product-card')].find(
+         card => card.textContent.includes('Монитор')
+       ).querySelector('.pick-button').click();
+       q('#application-form button[type=submit]').click();
+    """)
+    wait("q('#decision-card .declined') && q('#decision-card button')")
+    js("q('#decision-card button').click()")
+    wait("q('#decision-card .pick-button')")
+    assert js("""
+        return document.querySelectorAll('#decision-card .pick-button').length <= 3 &&
+          q('#decision-card').textContent.includes('Шаблон SplitLab') &&
+          !q('#decision-card .pick-button').textContent.includes('Монитор');
+    """)
+    js("q('#decision-card .pick-button').click()")
+    wait("q('#selected-product-id').value !== 'monitor' && !q('#decision-card .status-pill')")
+    assert js("return document.querySelectorAll('#orders-list article').length === 1")
+    print("Price rejection, filtered alternatives and explicit resubmission passed")
     # Five existing operations plus 16 small top-ups force a second ledger page.
     for index in range(16):
         js("q('#topup-form [name=amount]').value='1'; q('#topup-form button').click()")
