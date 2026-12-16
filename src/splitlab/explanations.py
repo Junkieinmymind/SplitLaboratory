@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 from splitlab.config import settings
+from splitlab.gigachat_client import complete
 
 
 def _single_sentence(text: str) -> bool:
@@ -39,7 +41,7 @@ def _reason(decision, limit, requested, disposable):
 
 def _matches_template(text: str, template: str) -> bool:
     """Check observable amounts and verdict markers before displaying model text."""
-    if not _single_sentence(text):
+    if not isinstance(text, str) or not _single_sentence(text):
         return False
 
     def numbers(value):
@@ -47,7 +49,11 @@ def _matches_template(text: str, template: str) -> bool:
 
     if numbers(text) != numbers(template) or text.count("₽") != template.count("₽"):
         return False
-    words = text.casefold()
+    words = text.casefold().replace("ё", "е")
+    if re.search(r"[^а-я0-9 .,!?₽:;()—–«»\xa0\u202f]", words):
+        return False
+    if re.search(r"\b(?:не|нет|отказ|запрещено|обещаем|переведи|оплати|срочно)\b", words):
+        return False
     if re.search(r"кредит|гарант|штраф|[+−-]\s*\d|не\s+(одобрен|отклонен)", words):
         return False
     for marker in ("одобрена", "отклонена", "хотя бы"):
@@ -60,8 +66,6 @@ def _explain(template: str) -> tuple[str, str]:
     if not settings.gigachat_credentials:
         return template, "template"
     try:
-        from gigachat import GigaChat
-
         prompt = (
             "Перефразируй учебное объяснение SplitLab одним простым предложением. "
             "Сохрани все суммы в рублях со знаком ₽ в исходном порядке, слова "
@@ -69,18 +73,10 @@ def _explain(template: str) -> tuple[str, str]:
             "Не добавляй других чисел, обещаний или советов. Исходный текст:\n"
             + template
         )
-        client_options = {
-            "credentials": settings.gigachat_credentials,
-            "scope": settings.gigachat_scope,
-            "base_url": settings.gigachat_base_url,
-            "model": settings.gigachat_model,
-            "verify_ssl_certs": True,
-        }
-        if settings.gigachat_ca_bundle_file:
-            client_options["ca_bundle_file"] = settings.gigachat_ca_bundle_file
-        with GigaChat(**client_options) as client:
-            response = client.chat.create(prompt)
-            text = response.messages[0].content[0].text.strip()
+        text = complete(prompt, settings)
+        if not isinstance(text, str):
+            return template, "template_fallback"
+        text = text.strip()
         if _matches_template(text, template):
             return text, "gigachat"
     except Exception:
@@ -109,3 +105,15 @@ def explain_decision_minor(
 ) -> tuple[str, str]:
     """Explain a minor-unit result; the model cannot alter any decision facts."""
     return _explain(template_explanation_minor(decision))
+
+
+async def explain_async(decision, *, timeout=4.0):
+    """Bound the caller's wait even if OAuth and completion each need a timeout."""
+    template = template_explanation_minor(decision)
+    if not settings.gigachat_credentials:
+        return template, "template"
+    try:
+        async with asyncio.timeout(timeout):
+            return await asyncio.to_thread(_explain, template)
+    except TimeoutError:
+        return template, "template_fallback"

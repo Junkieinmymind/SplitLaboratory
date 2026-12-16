@@ -86,6 +86,7 @@ jobs:
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.telegram.yml config --quiet
           docker build --tag splitlab:test .
+          docker run --rm --network none splitlab:test python -c "from gigachat import GigaChat; from splitlab.explanations import explain_async"
           docker run --rm splitlab:test python -m splitlab.showcase
           docker run --rm splitlab:test python -m splitlab --help
           docker volume create splitlab-smoke-data

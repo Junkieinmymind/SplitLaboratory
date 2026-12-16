@@ -266,3 +266,44 @@ def test_private_catalogue_and_training(monkeypatch):
     text, keyboard = card(Item("A & B", "Товар", 101), 0, 1, origin)
     assert "0,25 ₽ + 0,25 ₽ + 0,25 ₽ + 0,26 ₽" in text
     assert keyboard.inline_keyboard[-1][0].web_app.url.endswith("&product=A+%26+B")
+
+
+def test_private_explanation_rechecks_item_and_preserves_steps(monkeypatch):
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import CallbackQuery, Message, Update
+
+    from splitlab import telegram_shop as shop
+
+    item = shop.Item("demo", "private-product-marker", 800000)
+    monkeypatch.setattr(shop, "get_item", AsyncMock(return_value=(item, 1)))
+    explain = AsyncMock(return_value=("Учебное пояснение.", "gigachat"))
+    monkeypatch.setattr(shop, "explain_async", explain)
+    answer, edit, ack = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "edit_text", edit)
+    monkeypatch.setattr(CallbackQuery, "answer", ack)
+
+    async def dispatch():
+        dispatcher = build_dispatcher()
+        _, markup = shop.card(item, 0, 1, None, 2)
+        why = next(b.callback_data for row in markup.inline_keyboard for b in row
+                   if b.callback_data.startswith("why:"))
+        person = {"id": 123, "first_name": "private-user-marker", "is_bot": False}
+        async with aiogram.Bot("123456:offline_fixture") as bot:
+            for index, (chat, data) in enumerate([
+                ("group", why), ("private", "why:0:0000000000000000"), ("private", why)
+            ]):
+                update = Update.model_validate({"update_id": index, "callback_query": {
+                    "id": "test", "from": person, "chat_instance": "abc", "data": data,
+                    "message": {"message_id": 1, "date": 1700000000,
+                                "chat": {"id": 123, "type": chat}, "text": "test"},
+                }})
+                await dispatcher.feed_update(bot, update)
+
+    asyncio.run(dispatch())
+    explain.assert_awaited_once()
+    assert "private-" not in str(explain.await_args)
+    assert explain.await_args.args[0]["approved"] is True
+    assert "GigaChat" in answer.await_args.args[0]
+    assert answer.await_count == 2 and ack.await_count == 3
+    edit.assert_not_awaited()

@@ -16,13 +16,13 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
 
-RUN uv sync --no-cache --locked --extra telegram --no-install-project
+RUN uv sync --no-cache --locked --extra telegram --extra ai --no-install-project
 
 COPY src ./src
 COPY data ./data
 COPY scripts/railway_start.py /app/railway_start.py
 
-RUN uv sync --no-cache --locked --extra telegram
+RUN uv sync --no-cache --locked --extra telegram --extra ai
 
 RUN useradd --create-home appuser \
     && mkdir -p /app/.splitlab \

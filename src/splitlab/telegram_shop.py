@@ -11,6 +11,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 
 from splitlab.bnpl import split_amount_into_four
 from splitlab.models import Product
+from splitlab.explanations import explain_async
 from tortoise.exceptions import OperationalError
 from splitlab.money import format_money
 from splitlab.risk import calculate_limit_minor
@@ -58,6 +59,10 @@ def payment_link(url):
     )]])
 
 
+def _example(item):
+    return calculate_limit_minor(9_000_000, 3_500_000, 1_000_000, "no_history", item.price)
+
+
 def card(item, index, count, url, paid=None):
     amounts = split_amount_into_four(item.price)
     title = f"{item.name} · {rub(item.price)}"
@@ -80,7 +85,7 @@ def card(item, index, count, url, paid=None):
             ])
         rows.append([step("Попробовать рассрочку", 0)])
     else:
-        decision = calculate_limit_minor(9_000_000, 3_500_000, 1_000_000, "no_history", item.price)
+        decision = _example(item)
         text = (f"Учебный пример · {title}\n\nДоход 90 000 ₽, расходы 35 000 ₽, "
                 "другие обязательства 10 000 ₽. Истории платежей нет.\n"
                 f"Лимит по этим данным — {rub(decision.approved_limit_minor)}.\n\n")
@@ -95,6 +100,8 @@ def card(item, index, count, url, paid=None):
                 text += "\nВсе четыре взноса внесены. Рассрочка закрыта."
                 rows.append([step("Пройти ещё раз", 0)])
         text += "\n\nЭто тренировка. Заказ и списания в аккаунте не создаются."
+        rows.append([InlineKeyboardButton(text="Почему такое решение?",
+                                          callback_data=f"why:{index}:{item.stamp}")])
         rows.append([InlineKeyboardButton(text="К товару", callback_data=f"shop:{index}")])
     if url:
         target = url + "&" + urlencode({"product": item.key})
@@ -107,15 +114,27 @@ def register_shop(dispatcher, url, live):
     from aiogram import F
     from aiogram.filters import Command
 
-    async def show(message, index, trial=None, edit=False):
+    async def show(message, index, trial=None, edit=False, explain=False):
         try:
             item, count = await get_item(index, live)
         except (OSError, ValueError, RuntimeError, OperationalError):
             await message.answer("Каталог временно недоступен. Повтори /catalog позже.")
             return
-        if not item or (trial and item.stamp != trial[1]):
+        if not item or (trial and item.stamp != trial[-1]):
             await message.answer("Каталог изменился. Открой /catalog заново." if count else
                                  "В каталоге пока нет доступных товаров.")
+            return
+        if explain:
+            decision = _example(item)
+            explanation, source = await explain_async(decision.to_dict())
+            label = "GigaChat" if source == "gigachat" else "шаблон SplitLab"
+            verdict = "одобрено" if decision.approved else "отказ"
+            await message.answer(
+                f"Учебный пример · {item.name}\n"
+                f"Решение SplitLab — {verdict}. Лимит — {rub(decision.approved_limit_minor)}.\n\n"
+                f"{explanation}\n\nПояснение — {label}. Это расчёт для примера.",
+                disable_web_page_preview=True,
+            )
             return
         text, markup = card(item, index, count, url, int(trial[0]) if trial else None)
         if edit:
@@ -134,8 +153,8 @@ def register_shop(dispatcher, url, live):
         await query.answer()
         if not isinstance(query.message, Message) or query.message.chat.type != "private":
             return
-        _, index, *trial = query.data.split(":")
-        await show(query.message, int(index), trial, edit=True)
+        action, index, *trial = query.data.split(":")
+        await show(query.message, int(index), trial, edit=True, explain=action == "why")
 
     async def payments(message):
         if url:
@@ -147,5 +166,5 @@ def register_shop(dispatcher, url, live):
     dispatcher.message.register(catalogue, Command("catalog"), F.chat.type == "private")
     dispatcher.message.register(payments, Command("payments"), F.chat.type == "private")
     dispatcher.callback_query.register(
-        navigate, F.data.regexp(r"^(shop:[0-9]{1,8}|trial:[0-9]{1,8}:[0-4]:[a-f0-9]{16})$")
+        navigate, F.data.regexp(r"^(shop:[0-9]{1,8}|why:[0-9]{1,8}:[a-f0-9]{16}|trial:[0-9]{1,8}:[0-4]:[a-f0-9]{16})$")
     )

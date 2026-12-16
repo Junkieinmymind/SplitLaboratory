@@ -386,6 +386,45 @@ byId("profile-use").addEventListener("click", () => {
   }
 });
 
+function offerAlternatives(card, limit, excludedId) {
+  const button = node("button", "button button-light", "Показать товары в пределах лимита");
+  button.type = "button";
+  const list = node("div", "profile-actions");
+  list.setAttribute("aria-live", "polite");
+  button.addEventListener("click", async () => {
+    const session = accessToken;
+    setButtonBusy(button, true, "Ищем товары…");
+    list.replaceChildren();
+    try {
+      const params = new URLSearchParams({price_max: limit, page_size: "4"});
+      const result = await request("/products?" + params);
+      if (session !== accessToken || !button.isConnected) return;
+      const options = result.items.filter(p => p.is_active && p.product_id !== excludedId &&
+        Number(p.price) >= 0.04 && Number(p.price) <= Number(limit)).slice(0, 3);
+      if (!options.length) {
+        list.append(node("p", "small-muted", "Сейчас подходящих товаров нет."));
+        return;
+      }
+      list.append(node("p", "small-muted", "Цены укладываются в расчётный лимит. Каждая заявка проверяется отдельно."));
+      for (const product of options) {
+        const pick = node("button", "pick-button", product.name + " · " + rubles(product.price));
+        pick.type = "button";
+        pick.addEventListener("click", () => {
+          selectProduct(product);
+          card.replaceChildren(node("p", "small-muted", "Проверь данные и отправь новую заявку."));
+        });
+        list.append(pick);
+      }
+      button.hidden = true;
+    } catch (error) {
+      if (session === accessToken && button.isConnected) {
+        list.append(node("p", "form-message error", "Не удалось загрузить варианты. Попробуй ещё раз."));
+      }
+    } finally { setButtonBusy(button, false); }
+  });
+  card.append(button, list);
+}
+
 function renderDecision(data) {
   const card = byId("decision-card");
   card.replaceChildren();
@@ -400,7 +439,9 @@ function renderDecision(data) {
     ["Решение", statusLabel(decision.status || data.status || "pending")],
     ["Товар", (data.product && data.product.name) || data.order?.product?.name || catalog.find(p => p.product_id === productId)?.name || productId || "—"],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
-    ["Источник объяснения", data.explanation_source || decision.explanation_source || "template"]
+    ["Расчёт", "Правила SplitLab"],
+    ["Пояснение", (data.explanation_source || decision.explanation_source) === "llm"
+      ? "GigaChat" : "Шаблон SplitLab"]
   ];
   facts.forEach(([label, value]) => {
     const row = node("div", "metric-row");
@@ -410,6 +451,9 @@ function renderDecision(data) {
   });
   const explanation = data.explanation || decision.explanation;
   if (explanation) card.append(node("p", "explanation", explanation));
+  if (decision.status === "rejected" && decision.reason_code === "requested_amount_exceeds_limit") {
+    offerAlternatives(card, decision.limit, productId);
+  }
   if (decision.reason_code === "OVERDUE_ACTIVE") {
     card.append(node("p", "privacy-note", "Новая покупка заблокирована из-за фактического статуса активной просрочки."));
   }

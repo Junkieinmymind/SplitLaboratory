@@ -64,6 +64,33 @@ SCENARIO = """
   check(byId('application-form').elements.namedItem('income').value === '90000.50', 'reuse');
   renderDecision({decision:{status:'approved',limit:'10100.00'},explanation:'Test reason'});
   check(document.querySelector('.explanation').textContent === 'Test reason', 'explanation');
+  const decisionCard = byId('decision-card');
+  check(decisionCard.textContent.includes('Шаблон SplitLab'), 'template label');
+  renderDecision({decision:{status:'rejected',limit:'10100.00',reason_code:'OVERDUE_ACTIVE'}});
+  check(!decisionCard.querySelector('button'), 'no alternatives during overdue');
+  renderDecision({decision:{status:'rejected',limit:'10100.00',reason_code:'requested_amount_exceeds_limit'},
+    explanation_source:'llm', application:{product_id:'monitor', price:'18000.00'}});
+  check(decisionCard.textContent.includes('GigaChat'), 'model label');
+  const suggestions = decisionCard.querySelector('button');
+  let fetchCount = 0;
+  window.fetch = async (url, opts) => {
+    fetchCount++;
+    check(url.includes('price_max=10100.00') && !opts.body, 'budget filter');
+    if (fetchCount === 1) throw Error('offline');
+    return {ok:true,json:async () => ({items:[
+      {is_active:true,product_id:'headphones',name:'Наушники',price:'8000.00'},
+      {is_active:false,product_id:'hidden',price:'1000.00'},
+      {is_active:true,product_id:'expensive',price:'10100.01'}]})};
+  };
+  suggestions.click();
+  for (let i=0;i<20;i++) await Promise.resolve();
+  check(!suggestions.disabled && decisionCard.querySelector('.error'), 'retry suggestions');
+  suggestions.click();
+  for (let i=0;i<20;i++) await Promise.resolve();
+  check(decisionCard.querySelectorAll('.pick-button').length === 1, 'filtered recommendations');
+  decisionCard.querySelector('.pick-button').click();
+  check(byId('selected-product-id').value === 'headphones' && fetchCount === 2, 'no auto-order');
+  window.fetch = defaultFetch;
   await updateProfile(true);
   check(!income.value && !account.profile, 'revoke');
   const fixture = window.fetch;

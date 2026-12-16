@@ -369,22 +369,9 @@ def _is_safe_rephrase(candidate: str, *, kind: str, amount_minor: int, due_date:
 
 def _gigachat_completion(prompt: str) -> str | None:
     """Call GigaChat once; return ``None`` when credentials are not configured."""
-    if not settings.gigachat_credentials:
-        return None
-    from gigachat import GigaChat
+    from splitlab.gigachat_client import complete
 
-    client_options: dict[str, object] = {
-        "credentials": settings.gigachat_credentials,
-        "scope": settings.gigachat_scope,
-        "base_url": settings.gigachat_base_url,
-        "model": settings.gigachat_model,
-        "verify_ssl_certs": True,
-    }
-    if settings.gigachat_ca_bundle_file:
-        client_options["ca_bundle_file"] = settings.gigachat_ca_bundle_file
-    with GigaChat(**client_options) as client:
-        response = client.chat.create(prompt)
-        return response.messages[0].content[0].text
+    return complete(prompt, settings)
 
 
 
