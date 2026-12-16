@@ -4,7 +4,6 @@ import asyncio
 import logging
 import os
 import re
-import sqlite3
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
