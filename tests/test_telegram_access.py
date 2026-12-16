@@ -51,11 +51,22 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert c.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + jwt}).json()["username"] == "demo_owner"
         from datetime import UTC, datetime
 
+        from splitlab.telegram_bot import linked_summary
+
+        @c.app.get("/test-summary/{chat_id}")
+        async def summary(chat_id: int):
+            return await linked_summary(TOKEN, chat_id)
+
+        assert c.get("/test-summary/123").json()["total"] == 0
         result = c.post("/api/v1/underwriting/applications", headers=h, json={
             "product_id": "headphones", "first_due_date": datetime.now(UTC).date().isoformat(),
             "profile": {"income": "90000.00", "monthly_expenses": "35000.00", "existing_obligations": "0.00"},
         })
         assert result.status_code == 201
+        stats = c.get("/test-summary/123").json()
+        assert stats["total"] == 4 and stats["outstanding"] == "8000.00"
+        assert stats == c.get("/api/v1/users/me/summary", headers=h).json()
+        assert c.get("/test-summary/999").json() is None
         bot = AsyncMock()
         bot.token = TOKEN
         subscribers = Subscriptions()
@@ -75,6 +86,8 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert keyboard.inline_keyboard[0][0].web_app.url == subscribers.webapp_url + "&section=payments"
         assert c.delete(pair, headers=h).status_code == 200
         assert c.get(pair, headers=h).json() == {"linked": False}
+
+        assert c.get("/test-summary/123").json() is None
 
         @c.app.get("/test-detach")
         async def detach():
@@ -168,3 +181,76 @@ def test_telegram_shop_reads_active_database_products(tmp_path):
 
     with TestClient(app) as client:
         assert client.get("/test-catalogue").json()
+
+
+def test_summary_private_dispatch(monkeypatch):
+    from datetime import date
+
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import Message, Update
+
+    from splitlab import telegram_bot
+
+    stats = dict(total=4, paid=2, paid_amount="4000.00", outstanding="4000.00",
+                 paid_on_time=1, on_time_percent=50, overdue=1,
+                 next_due=date(2032, 2, 29), next_total="2000.00")
+    answer = AsyncMock()
+    lookup = AsyncMock(side_effect=[stats, None, RuntimeError("internal detail")])
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(telegram_bot, "linked_summary", lookup)
+    url = "https://demo.example.org/?source=telegram"
+    subscriptions = Subscriptions()
+
+    async def dispatch():
+        dispatcher = telegram_bot.build_dispatcher(url, subscriptions)
+        async with aiogram.Bot(TOKEN) as bot:
+            for i, (kind, sender) in enumerate([
+                ("group", 123), ("private", 456), ("private", 123), ("private", 123), ("private", 123),
+            ]):
+                update = Update.model_validate({"update_id": i, "message": {
+                    "message_id": i + 1, "date": 1700000000, "text": "/summary 999",
+                    "chat": {"id": 123, "type": kind},
+                    "from": {"id": sender, "is_bot": False, "first_name": "Demo"},
+                }})
+                await dispatcher.feed_update(bot, update)
+
+    asyncio.run(dispatch())
+    assert not subscriptions.chats
+    assert lookup.await_count == 3 and all(c.args == (TOKEN, 123) for c in lookup.await_args_list)
+    personal, unlinked, failed = answer.await_args_list
+    assert personal.kwargs["protect_content"]
+    assert personal.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url == url + "&section=payments"
+    assert all(t in personal.args[0] for t in ("2 из 4", "50%", "Старейший долг", "29.02.2032", "2000.00"))
+    assert "Привязать Telegram" in unlinked.args[0] and "4000" not in unlinked.args[0]
+    assert "Попробуй" in failed.args[0] and "internal detail" not in failed.args[0]
+
+
+def test_summary_revoked_while_reading(monkeypatch):
+    from unittest.mock import Mock
+
+    from splitlab import models, payment_summary, telegram_bot, timeline
+
+    links = Mock()
+    links.filter.return_value.first = AsyncMock(return_value=Mock(user_id="owner", created_at="stamp"))
+    links.filter.return_value.exists = AsyncMock(return_value=False)
+    monkeypatch.setattr(models, "TelegramLink", links)
+    monkeypatch.setattr(timeline, "refresh_schedule", AsyncMock())
+    monkeypatch.setattr(payment_summary, "payment_totals", AsyncMock(return_value={"total": 4}))
+    assert asyncio.run(telegram_bot.linked_summary(TOKEN, 123)) is None
+    assert links.filter.call_args.kwargs["created_at"] == "stamp"
+    assert links.filter.call_args.kwargs["user_id"] == "owner"
+
+
+def test_summary_empty_upcoming_and_finished():
+    from datetime import date
+
+    from splitlab.telegram_bot import summary_text
+
+    assert "Пока нет" in summary_text({"total": 0})
+    stats = dict(total=1, paid=0, paid_amount="0.00", outstanding="100.00", overdue=0,
+                 next_due=date(2030, 4, 1), next_total="100.00")
+    upcoming = summary_text(stats)
+    assert "01.04.2030" in upcoming and "%" not in upcoming
+    stats.update(paid=1, paid_amount="100.00", paid_on_time=1, on_time_percent=100, outstanding="0.00", next_due=None)
+    finished = summary_text(stats)
+    assert "100%" in finished and "Все взносы оплачены" in finished and "01.04.2030" not in finished

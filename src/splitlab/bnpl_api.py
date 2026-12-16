@@ -24,7 +24,8 @@ from splitlab.bnpl import (
     top_up_wallet,
 )
 from splitlab.config import settings
-from splitlab.pilot import percentage, pilot_report
+from splitlab.pilot import pilot_report
+from splitlab.payment_summary import payment_totals
 from splitlab.money import MoneyFormatError, format_money, parse_money
 from splitlab.models import (
     AuditLog,
@@ -237,25 +238,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
 
     @router.get("/users/me/summary")
     async def payment_summary(user: User = Depends(synced_user)):
-        rows = await Installment.filter(plan__user_id=user.user_id).exclude(plan__order__status="cancelled").values_list(
-            "status", "amount_minor", "due_date"
-        )
-        open_rows = [(due, amount) for state, amount, due in rows if state in {"pending", "overdue"}]
-        next_due = min((due for due, _ in open_rows), default=None)
-        paid = [amount for state, amount, _ in rows if state in {"paid", "paid_late"}]
-        late = sum(state == "paid_late" for state, _, _ in rows)
-        return {
-            "total": len(rows),
-            "paid": len(paid),
-            "paid_amount": format_money(sum(paid)),
-            "paid_on_time": len(paid) - late,
-            "on_time_percent": percentage(len(paid) - late, len(paid)),
-            "paid_late": late,
-            "overdue": sum(state == "overdue" for state, _, _ in rows),
-            "outstanding": format_money(sum(amount for _, amount in open_rows)),
-            "next_due": next_due,
-            "next_total": format_money(sum(amount for due, amount in open_rows if due == next_due)),
-        }
+        return await payment_totals(user.user_id)
 
     @router.get("/wallets/me")
     async def wallet_me(user: User = Depends(current_user_dependency)):
