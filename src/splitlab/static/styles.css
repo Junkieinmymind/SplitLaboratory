@@ -245,3 +245,137 @@ nav.data-row button:disabled { opacity:.55; cursor:default; }
 .pilot-table td,.pilot-table th { padding:10px; border-bottom:1px solid var(--line); text-align:right; }
 .pilot-table th:first-child { text-align:left; white-space:nowrap; position:sticky; left:0; background:white; }
 .pilot-table thead th,.pilot-table tbody tr:last-child > * { background:var(--soft); font-weight:750; }
+
+
+/* Respect Windows High Contrast / browser forced-colors without changing the
+   normal application palette. System colors keep controls legible when
+   author backgrounds and shadows are suppressed by the user agent. */
+@media (forced-colors: active) {
+  body,
+  .surface,
+  .product-card,
+  .data-card,
+  .auth-aside,
+  footer,
+  .topbar,
+  .summary-cell,
+  .decision-card {
+    color: CanvasText;
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  a,
+  .brand,
+  nav a,
+  footer a {
+    color: LinkText;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  button,
+  input,
+  select,
+  textarea,
+  .button,
+  .pick-button,
+  .small-action,
+  .text-button,
+  .auth-tab,
+  #mini-nav button {
+    color: ButtonText;
+    background: ButtonFace;
+    border: 1px solid ButtonText;
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+
+  input,
+  select,
+  textarea {
+    color: FieldText;
+    background: Field;
+    border-color: FieldText;
+  }
+
+  button:disabled,
+  .button:disabled,
+  .profile-panel button:disabled,
+  nav.data-row button:disabled {
+    color: GrayText;
+    border: 1px solid GrayText;
+    opacity: 1;
+    cursor: not-allowed;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
+  }
+
+  .status-pill,
+  .status-pill.declined,
+  .status-text,
+  .status-dot,
+  .demo-tag,
+  .selected-product,
+  .explanation,
+  .reminder-message,
+  .balance-note,
+  .card-label {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .status-pill.declined {
+    border-style: dashed;
+  }
+
+  .auth-tab.active,
+  #mini-nav button[aria-current] {
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .form-message.error,
+  .data-amount.negative,
+  #profile-delete {
+    color: LinkText;
+    border-color: LinkText;
+  }
+
+  .form-message.success,
+  .data-amount.positive {
+    color: CanvasText;
+    border-bottom: 2px solid CanvasText;
+  }
+
+  .hero-panel,
+  .balance-card,
+  .product-icon,
+  .mini-step,
+  .note-icon {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .payment-progress progress {
+    accent-color: Highlight;
+  }
+
+  * {
+    text-shadow: none;
+  }
+}
