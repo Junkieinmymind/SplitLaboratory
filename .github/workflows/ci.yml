@@ -43,23 +43,6 @@ jobs:
       - name: Install project
         run: uv sync --locked --extra dev
 
-      - name: Capture empty schema from locked ORM for migration baseline
-        run: |
-          uv run --locked --extra dev python - <<'PY'
-          import json, sqlite3, tempfile
-          from pathlib import Path
-          from fastapi.testclient import TestClient
-          from splitlab.api import create_app
-          with tempfile.TemporaryDirectory() as temp:
-              path = Path(temp) / "baseline.sqlite3"
-              with TestClient(create_app(path)):
-                  pass
-              db = sqlite3.connect(path)
-              for name, sql in db.execute("SELECT name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL ORDER BY type DESC, name"):
-                  print("DDL-V1 " + json.dumps([name,sql]))
-              db.close()
-          PY
-
       - name: Check frontend JavaScript syntax
         run: node --check src/splitlab/static/app.js
 
