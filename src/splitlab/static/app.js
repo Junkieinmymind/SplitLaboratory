@@ -727,6 +727,7 @@ async function loadClock() {
     if (session !== accessToken || generation !== clockSessionGeneration) return;
     clockState = null;
     renderClock();
+    byId("application-date-hint").textContent = "Учебная дата недоступна. Дата первого платежа не подставлена автоматически.";
     showMessage("clock-message", errorText(error), "error");
   }
 }
@@ -763,7 +764,7 @@ async function advanceClock(days) {
     refreshed ? "success" : "error");
   } catch (error) {
     if (session !== accessToken || generation !== clockSessionGeneration) return;
-    if (error.status === 409 || error.status === 0 ||
+    if (error.status === 409 || error.status === 0 || error.status >= 500 ||
         error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE" ||
         error.code === "INVALID_CLOCK_RESPONSE") {
       const previousToday = clockState?.today || null;
@@ -779,6 +780,9 @@ async function advanceClock(days) {
           : message + " Некоторые списки не обновились — нажми «Обновить».", refreshed ? "success" : "error");
       } catch (readError) {
         if (session !== accessToken || generation !== clockSessionGeneration) return;
+        clockState = null;
+        renderClock();
+        byId("application-date-hint").textContent = "Не удалось подтвердить учебную дату. Повтори загрузку даты перед новой операцией.";
         showMessage("clock-message",
           "Не удалось подтвердить результат перевода и перечитать дату: " + errorText(readError),
           "error");
@@ -841,8 +845,8 @@ async function enterWorkspace(token) {
     await Promise.all([loadProfile(), refreshWorkspace()]);
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
-    if (!dateInput.value) dateInput.value = defaultDueDate();
-    dateInput.dataset.clockDefault = dateInput.value;
+    if (!dateInput.value && clockState) dateInput.value = defaultDueDate();
+    if (dateInput.value) dateInput.dataset.clockDefault = dateInput.value;
     await followLaunchTarget(token);
   } catch (error) {
     if (accessToken !== token) return;
@@ -1230,8 +1234,7 @@ function addCalendarDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 function defaultDueDate() {
-  const today = clockState?.today || new Date().toISOString().slice(0, 10);
-  return addCalendarDays(today, 7);
+  return clockState ? addCalendarDays(clockState.today, 7) : "";
 }
 setAuthMode("login");
 showAuth();
