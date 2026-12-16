@@ -30,6 +30,13 @@ class DailyTests(unittest.TestCase):
     def run_day(self, offset=0):
         return daily.run_daily(self.source, self.root, self.today + timedelta(days=offset))
 
+    def test_offsite_failure_retains_current_copy_for_retry(self):
+        with patch.dict(os.environ, SPLITLAB_RESTIC_REPOSITORY="bad"):
+            with self.assertRaises(ValueError):
+                self.run_day()
+        snapshot, = (self.root / "splitlab-daily").glob("*.sqlite3")
+        self.assertEqual(self.run_day(), snapshot)
+
     def test_restart_and_recovery(self):
         snapshot = self.run_day()
         self.assertEqual(self.run_day(), snapshot)

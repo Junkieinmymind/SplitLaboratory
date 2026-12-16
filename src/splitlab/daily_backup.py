@@ -69,9 +69,9 @@ def run_daily(source: Path, root: Path, today: date) -> Path:
             restore(staged, restored, digest)
             published = folder / f"{today}-{uuid4().hex}-{digest}.sqlite3"
             os.link(staged, published)
+    _rotate(folder, today)
     if os.getenv("SPLITLAB_RESTIC_REPOSITORY", "").strip():
         offsite.archive(published, offsite.environment())
-    _rotate(folder, today)
     return published
 
 
