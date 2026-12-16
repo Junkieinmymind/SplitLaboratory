@@ -106,6 +106,20 @@
         <button type="button" id="logout-button" class="button button-light">Выйти</button>
       </div>
 
+      <section class="surface clock-panel" id="clock-panel" aria-labelledby="clock-title" aria-busy="false">
+        <div class="clock-copy">
+          <p class="eyebrow">УЧЕБНЫЙ КАЛЕНДАРЬ</p>
+          <h3 id="clock-title">Текущая учебная дата</h3>
+          <p id="clock-date" class="clock-date" aria-live="polite">—</p>
+          <p class="small-muted">Перевод даты пересчитывает сроки и напоминания на сервере. Реальное системное время не меняется.</p>
+        </div>
+        <div class="clock-actions" aria-label="Изменить учебную дату">
+          <button type="button" class="button button-light" id="clock-advance-day" disabled>+1 день</button>
+          <button type="button" class="button button-dark" id="clock-advance-week" disabled>+7 дней</button>
+        </div>
+        <p id="clock-message" class="form-message clock-message" role="status" aria-live="polite"></p>
+      </section>
+
       <details class="surface profile-panel" id="profile-panel">
         <summary>Мой профиль · <span id="profile-state">Загрузка…</span></summary>
         <p class="small-muted">Только вымышленные данные. Профиль можно не сохранять и каждый раз заполнять заявку заново.</p>
@@ -182,6 +196,7 @@
             <label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="999999999.99" step="0.01" value="35000.00" required></label>
             <label class="wide">Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="999999999.99" step="0.01" value="10000.00" required></label>
             <label class="wide">Дата первого платежа<input name="first_due_date" type="date" required></label>
+            <p class="small-muted wide" id="application-date-hint">Дата заявки будет рассчитана по учебному календарю после входа.</p>
             <p class="privacy-note wide">Это синтетический профиль. Значения передаются серверу только в составе текущей заявки и не сохраняются без отдельного согласия.</p>
             <div class="form-actions wide">
               <button class="button button-light" id="limit-button" type="button">Рассчитать доступный лимит</button>
