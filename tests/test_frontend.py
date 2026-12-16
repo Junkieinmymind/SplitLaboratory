@@ -46,8 +46,8 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
 
 
 
-def test_personal_clock_frontend_contract_is_exposed() -> None:
-    with TestClient(create_app()) as client:
+def test_personal_clock_frontend_contract_is_exposed(tmp_path) -> None:
+    with TestClient(create_app(tmp_path / "clock-frontend.sqlite3")) as client:
         page = client.get("/")
         script = client.get("/static/app.js")
 
