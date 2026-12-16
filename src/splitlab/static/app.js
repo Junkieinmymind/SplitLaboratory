@@ -661,7 +661,7 @@ const loadReminders = pagedList("reminders-list", "Напоминания", "/re
 function validClockState(payload) {
   const today = payload?.today;
   const version = payload?.version;
-  if (typeof today !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(today) ||
+  if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today) ||
       !Number.isInteger(version) || version < 1) {
     throw new ApiError(0, "INVALID_CLOCK_RESPONSE", "Сервер вернул некорректную учебную дату.");
   }
