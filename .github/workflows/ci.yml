@@ -122,6 +122,20 @@ jobs:
           fi
           python scripts/docker_smoke.py --verify-persistent
 
+      - name: Recover from encrypted archive after simulated volume loss
+        run: |
+          cert="$RUNNER_TEMP/splitlab-ca.pem"
+          key="$RUNNER_TEMP/splitlab-key.pem"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$key" -out "$cert"
+          uv tool run --from 'moto[server]>=5,<6' moto_server -H 127.0.0.1 -p 5009 -c "$cert" -k "$key" &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --cacert "$cert" -fsS --retry 60 --retry-delay 1 --retry-connrefused \
+            -X PUT https://127.0.0.1:5009/splitlab-ci
+          docker run --rm -i --network host -v "$cert:/tmp/splitlab-ca.pem:ro" \
+            splitlab:test python - < scripts/offsite_smoke.py
+
       - name: Verify the loopback Compose launcher with no secrets
         run: |
           export SPLITLAB_PORT=8021
@@ -161,4 +175,4 @@ jobs:
       - name: Check UTC resolution without a system zoneinfo database
         run: uv run --locked python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('UTC'))"
       - name: Exercise local startup and SQLite on Windows
-        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py tests/test_backup.py tests/test_daily_backup.py
+        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py tests/test_backup.py tests/test_daily_backup.py tests/test_offsite.py
