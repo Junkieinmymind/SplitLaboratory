@@ -106,6 +106,19 @@
         <button type="button" id="logout-button" class="button button-light">Выйти</button>
       </div>
 
+      <section class="surface clock-panel" id="clock-panel" aria-labelledby="clock-title">
+        <div class="clock-copy">
+          <p class="eyebrow">УЧЕБНЫЙ КАЛЕНДАРЬ</p>
+          <h3 id="clock-title">Текущая учебная дата</h3>
+          <p id="clock-today" class="clock-date" aria-live="polite">Загружаем дату…</p>
+          <p id="clock-message" class="form-message" role="status" aria-live="polite"></p>
+        </div>
+        <div class="clock-actions" aria-label="Изменить учебную дату">
+          <button type="button" class="button button-light" id="clock-advance-one" disabled>+1 день</button>
+          <button type="button" class="button button-dark" id="clock-advance-seven" disabled>+7 дней</button>
+        </div>
+      </section>
+
       <section class="surface clock-panel" id="clock-panel" aria-labelledby="clock-title" aria-busy="false">
         <div class="clock-copy">
           <p class="eyebrow">УЧЕБНЫЙ КАЛЕНДАРЬ</p>
@@ -195,7 +208,7 @@
             <label>Доход в месяц, ₽<input name="income" type="number" min="0" max="999999999.99" step="0.01" value="90000.00" required></label>
             <label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="999999999.99" step="0.01" value="35000.00" required></label>
             <label class="wide">Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="999999999.99" step="0.01" value="10000.00" required></label>
-            <label class="wide">Дата первого платежа<input name="first_due_date" type="date" required></label>
+            <label class="wide">Дата первого платежа<input name="first_due_date" type="date" required><small id="clock-date-hint" class="clock-date-hint">Дата рассчитывается по учебному календарю.</small></label>
             <p class="small-muted wide" id="application-date-hint">Дата заявки будет рассчитана по учебному календарю после входа.</p>
             <p class="privacy-note wide">Это синтетический профиль. Значения передаются серверу только в составе текущей заявки и не сохраняются без отдельного согласия.</p>
             <div class="form-actions wide">
