@@ -161,4 +161,4 @@ jobs:
       - name: Check UTC resolution without a system zoneinfo database
         run: uv run --locked python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('UTC'))"
       - name: Exercise local startup and SQLite on Windows
-        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py tests/test_backup.py
+        run: uv run --locked --extra dev pytest tests/test_launcher.py tests/test_e2e_smoke.py tests/test_backup.py tests/test_daily_backup.py
