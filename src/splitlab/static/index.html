@@ -157,6 +157,15 @@
         <p id="wallet-message" class="form-message" role="status" aria-live="polite"></p>
       </section>
 
+      <details class="surface" id="pilot-panel" hidden>
+        <summary>Статистика сервиса за 7 дней</summary>
+        <p class="muted">Сегодня и шесть предыдущих дней по UTC. Последний день ещё идёт. Учитываются учебные операции, включая тестовые.</p>
+        <button type="button" class="button button-dark" id="pilot-refresh">Обновить отчёт</button>
+        <span id="pilot-message" class="muted" role="status"></span>
+        <div id="pilot-report"></div>
+        <p class="muted">Закрытые заказы относятся к дате создания заказа. Отменённые заказы и их взносы исключены. Доля своевременных взносов считается среди внесённых.</p>
+      </details>
+
       <section id="catalog" class="section">
         <div class="section-heading"><div><p class="eyebrow">02 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div><p>Выбери вымышленный товар, чтобы создать заявку на оплату частями.</p></div>
         <span id="catalog-message" role="status"></span>

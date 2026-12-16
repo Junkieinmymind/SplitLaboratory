@@ -233,3 +233,15 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
 nav.data-row { display:flex; flex-wrap:wrap; justify-content:space-between; grid-column:1/-1; }
 nav.data-row + [role=alert]:empty { display:none; }
 nav.data-row button:disabled { opacity:.55; cursor:default; }
+
+.payment-progress { grid-column:1/-1; }
+.payment-progress progress { display:block; width:100%; height:12px; accent-color:var(--green-dark); }
+#pilot-panel { margin-bottom:30px; }
+#pilot-panel summary { font-weight:750; cursor:pointer; color:var(--green-dark); }
+#pilot-panel .muted { margin:12px 0; }
+.pilot-scroll { max-width:100%; overflow-x:auto; margin:18px 0; }
+.pilot-table { width:100%; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums; }
+.pilot-table caption { text-align:left; font-weight:650; padding-bottom:10px; }
+.pilot-table td,.pilot-table th { padding:10px; border-bottom:1px solid var(--line); text-align:right; }
+.pilot-table th:first-child { text-align:left; white-space:nowrap; position:sticky; left:0; background:white; }
+.pilot-table thead th,.pilot-table tbody tr:last-child > * { background:var(--soft); font-weight:750; }

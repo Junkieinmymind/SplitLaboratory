@@ -154,8 +154,44 @@ SCENARIO = """
   byId('topup-form').requestSubmit();
   await settle();
   check(byId('transactions-list').querySelectorAll('article').length===20,'top-up returns to first');
+  check(byId('pilot-panel').hidden, 'analytics hidden for user');
+  const metrics = {registrations:1,applications:2,approved:1,rejected:1,orders:1,completed_orders:1,payments:4,paid_late:1};
+  const empty = Object.fromEntries(Object.keys(metrics).map(key => [key,0]));
+  const report = {from:'2026-01-01',through:'2026-01-07',totals:metrics,approval_percent:50,
+    completion_percent:100,on_time_percent:75,days:Array.from({length:7},(_,i) =>
+      ({date:'2026-01-0'+(i+1), ...(i===6 ? metrics : empty)}))};
+  const oldFetch = window.fetch;
+  let unavailable = false;
+  window.fetch = async (url, opts) => {
+    if(url.endsWith('/admin/analytics')){
+      if(unavailable) throw Error('offline');
+      return {ok:true,json:async()=>report};
+    }
+    if(url.endsWith('/users/me/summary')) return {ok:true,json:async()=>({
+      total:4,paid:3,paid_late:1,paid_on_time:2,on_time_percent:67,paid_amount:'6000.00',
+      next_due:'2026-01-08',next_total:'2000.00',overdue:0,outstanding:'2000.00'
+    })};
+    return oldFetch(url,opts);
+  };
+  currentUser = {...currentUser,role:'admin'};
+  await loadSummary();
+  check(byId('payment-summary').textContent.includes('2 из 3 · 67%') &&
+    byId('payment-summary').querySelector('progress').value===3,'personal history');
+  check(!byId('pilot-panel').hidden,'admin analytics');
+  byId('pilot-panel').open = true;
+  await loadPilot();
+  check(byId('pilot-report').querySelectorAll('tbody tr').length===8,'weekly table');
+  check(byId('pilot-report').textContent.includes('75%'),'on time');
+  check(pilotCsv(report).split(String.fromCharCode(10)).length===8,'seven days of CSV');
+  unavailable = true;
+  await loadPilot();
+  check(!byId('pilot-report').textContent && !byId('pilot-refresh').disabled,'retry report');
+  unavailable = false;
+  await loadPilot();
+  check(byId('pilot-report').textContent.includes('75%'),'report restored');
   byId('logout-button').click();
   check(!byId('profile-alias').value, 'logout');
+  check(!byId('pilot-report').textContent && byId('pilot-panel').hidden,'clear report');
   document.body.textContent = 'PROFILE_OK';
 })().catch(error => {document.body.textContent = 'ERROR ' + error.message});
 """

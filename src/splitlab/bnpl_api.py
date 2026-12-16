@@ -24,6 +24,7 @@ from splitlab.bnpl import (
     top_up_wallet,
 )
 from splitlab.config import settings
+from splitlab.pilot import percentage, pilot_report
 from splitlab.money import MoneyFormatError, format_money, parse_money
 from splitlab.models import (
     AuditLog,
@@ -229,6 +230,11 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         await timeline.refresh_schedule(user.user_id)
         return user
 
+    @router.get("/admin/analytics")
+    async def weekly_analytics(response: Response, _: User = Depends(admin_dependency)):
+        response.headers["Cache-Control"] = "no-store"
+        return await pilot_report()
+
     @router.get("/users/me/summary")
     async def payment_summary(user: User = Depends(synced_user)):
         rows = await Installment.filter(plan__user_id=user.user_id).exclude(plan__order__status="cancelled").values_list(
@@ -236,10 +242,15 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         )
         open_rows = [(due, amount) for state, amount, due in rows if state in {"pending", "overdue"}]
         next_due = min((due for due, _ in open_rows), default=None)
+        paid = [amount for state, amount, _ in rows if state in {"paid", "paid_late"}]
+        late = sum(state == "paid_late" for state, _, _ in rows)
         return {
             "total": len(rows),
-            "paid": sum(state in {"paid", "paid_late"} for state, _, _ in rows),
-            "paid_late": sum(state == "paid_late" for state, _, _ in rows),
+            "paid": len(paid),
+            "paid_amount": format_money(sum(paid)),
+            "paid_on_time": len(paid) - late,
+            "on_time_percent": percentage(len(paid) - late, len(paid)),
+            "paid_late": late,
             "overdue": sum(state == "overdue" for state, _, _ in rows),
             "outstanding": format_money(sum(amount for _, amount in open_rows)),
             "next_due": next_due,

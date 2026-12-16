@@ -132,6 +132,7 @@ function clearSession() {
   byId("transactions-list").replaceChildren();
   byId("reminders-list").replaceChildren();
   byId("payment-summary").replaceChildren();
+  resetPilot();
   byId("wallet-balance").textContent = "—";
   byId("user-name").textContent = "";
   for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
@@ -469,19 +470,33 @@ function renderDecision(data) {
     card.append(node("p", "small-muted", "Заказ и график сохранены в учебной базе. Пополнение кошелька и погашение выполняются отдельно."));
   }
 }
+let summaryRequest = 0;
 async function loadSummary() {
+  const id = ++summaryRequest;
+  byId("pilot-panel").hidden = currentUser?.role !== "admin";
   const panel = byId("payment-summary");
   const stats = await request("/users/me/summary");
+  if (id !== summaryRequest) return;
   panel.replaceChildren();
   if (!stats.total) return;
   const items = [
-    ["Оплачено", stats.paid + " из " + stats.total],
+    ["Внесено", rubles(stats.paid_amount)],
+    ["Вовремя из оплаченных", stats.paid
+      ? stats.paid_on_time + " из " + stats.paid + " · " + stats.on_time_percent + "%"
+      : "Пока нет оплат"],
     ["Осталось внести", rubles(stats.outstanding)],
     [stats.overdue ? "Старейший долг" : "Ближайшая дата",
       stats.next_due ? stats.next_due + " · " + rubles(stats.next_total) : "Всё оплачено"],
     ["С просрочкой сейчас", stats.overdue],
     ["Оплачено с задержкой", stats.paid_late]
   ];
+  const progress = node("div", "summary-cell payment-progress");
+  const bar = node("progress");
+  bar.setAttribute("aria-label", "Количество оплаченных взносов");
+  bar.max = stats.total;
+  bar.value = stats.paid;
+  progress.append(node("strong", "", "Оплачено " + stats.paid + " из " + stats.total + " взносов"), bar);
+  panel.append(progress);
   for (const [label, value] of items) {
     const row = node("div", "summary-cell");
     row.append(node("span", "data-subtitle", label), node("strong", "", String(value)));
@@ -970,6 +985,93 @@ byId("application-form").addEventListener("submit", async (event) => {
     showMessage("application-message", errorText(error), "error");
   } finally { setButtonBusy(button, false); }
 });
+
+const pilotColumns = [
+  ["date", "Дата UTC"], ["registrations", "Регистрации"], ["applications", "Заявки"],
+  ["approved", "Одобрено"], ["rejected", "Отказы"], ["orders", "Заказы"],
+  ["completed_orders", "Из них закрыто"], ["payments", "Взносы"], ["paid_late", "С задержкой"]
+];
+function pilotCsv(report) {
+  const values = report.days.map(day => pilotColumns.map(([key]) => day[key]));
+  return [pilotColumns.map(([, title]) => title), ...values].map(line => line.join(";")).join("\r\n");
+}
+function renderPilot(report) {
+  const output = byId("pilot-report");
+  const totals = report.totals;
+  const summary = node("div", "summary-grid");
+  const rate = value => value == null ? "Нет данных" : value + "%";
+  for (const [label, value, note] of [
+    ["Одобрение заявок", report.approval_percent, totals.approved + " из " + totals.applications],
+    ["Заказы закрыты", report.completion_percent, totals.completed_orders + " из " + totals.orders],
+    ["Взносы вовремя", report.on_time_percent, (totals.payments - totals.paid_late) + " из " + totals.payments]
+  ]) {
+    const cell = node("div", "summary-cell");
+    cell.append(node("span", "data-subtitle", label), node("strong", "", rate(value)), node("span", "small-muted", note));
+    summary.append(cell);
+  }
+  const table = node("table", "pilot-table");
+  table.append(node("caption", "", report.from + " — " + report.through + " · UTC"));
+  const head = table.createTHead().insertRow();
+  for (const [, title] of pilotColumns) {
+    const th = node("th", "", title);
+    th.scope = "col";
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const day of [...report.days, {...totals, date:"Всего"}]) {
+    const row = body.insertRow();
+    const label = node("th", "", day.date);
+    label.scope = "row";
+    row.append(label);
+    for (const [key] of pilotColumns.slice(1)) row.insertCell().textContent = day[key];
+  }
+  const scroll = node("div", "pilot-scroll");
+  scroll.tabIndex = 0;
+  scroll.setAttribute("role", "region");
+  scroll.setAttribute("aria-label", "Показатели по дням, прокрутка по горизонтали");
+  scroll.append(table);
+  const download = node("button", "button button-light", "Скачать 7 дней в CSV");
+  download.type = "button";
+  download.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob(["\ufeff", pilotCsv(report)], {type:"text/csv;charset=utf-8"}));
+    const link = node("a");
+    link.href = url;
+    link.download = "splitlab-" + report.through + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  output.replaceChildren(summary, scroll, download);
+}
+let pilotRequest = 0;
+function resetPilot() {
+  pilotRequest++;
+  byId("pilot-panel").hidden = true;
+  byId("pilot-panel").open = false;
+  byId("pilot-report").replaceChildren();
+  byId("pilot-message").textContent = "";
+  byId("pilot-refresh").disabled = false;
+}
+async function loadPilot() {
+  if (currentUser?.role !== "admin" || !byId("pilot-panel").open) return;
+  const id = ++pilotRequest;
+  const button = byId("pilot-refresh");
+  button.disabled = true;
+  byId("pilot-message").textContent = "Собираем отчёт…";
+  try {
+    const report = await request("/admin/analytics");
+    if (id !== pilotRequest) return;
+    renderPilot(report);
+    byId("pilot-message").textContent = "";
+  } catch (error) {
+    if (id !== pilotRequest) return;
+    byId("pilot-report").replaceChildren();
+    byId("pilot-message").textContent = "Отчёт недоступен. Повтори загрузку.";
+  } finally {
+    if (id === pilotRequest) button.disabled = false;
+  }
+}
+byId("pilot-panel").addEventListener("toggle", loadPilot);
+byId("pilot-refresh").addEventListener("click", loadPilot);
 
 function defaultDueDate() {
   const date = new Date();
