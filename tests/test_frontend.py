@@ -43,3 +43,25 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
     assert "sessionStorage" not in script.text
     assert styles.status_code == 200
     assert "@media(max-width:560px)" in styles.text
+
+
+
+def test_personal_clock_frontend_contract_is_exposed() -> None:
+    with TestClient(create_app()) as client:
+        page = client.get("/")
+        script = client.get("/static/app.js")
+
+    assert page.status_code == 200
+    assert 'id="clock-panel"' in page.text
+    assert 'id="clock-date"' in page.text
+    assert 'id="clock-advance-day"' in page.text
+    assert 'id="clock-advance-week"' in page.text
+    assert 'id="clock-message"' in page.text
+    assert 'id="application-date-hint"' in page.text
+    assert script.status_code == 200
+    assert 'request("/clock/me")' in script.text
+    assert 'request("/clock/me/advance"' in script.text
+    assert 'JSON.stringify({ days, version })' in script.text
+    assert 'error.status === 409' in script.text
+    assert 'loadInstallments(1), loadReminders(1)' in script.text
+    assert 'clockBusy || !clockState' in script.text
