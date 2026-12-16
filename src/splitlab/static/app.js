@@ -630,6 +630,7 @@ for (const button of shortcuts) {
 window.addEventListener("scroll", updateShortcut, {passive: true});
 window.addEventListener("resize", updateShortcut);
 if (document.documentElement.classList.contains("mini-app")) {
+  byId("profile-panel").querySelector("summary").after(byId("tg-settings"));
   for (const brand of document.querySelectorAll("a.brand")) {
     brand.addEventListener("click", event => {
       event.preventDefault();
@@ -662,7 +663,15 @@ async function loadTelegram() {
     if (session !== accessToken || typeof result.linked !== "boolean") return;
     renderTelegram(result.linked);
   } catch (error) {
-    if (session !== accessToken || error.status === 404) return;
+    if (session !== accessToken) return;
+    if (error.status === 404) {
+      if (!document.documentElement.classList.contains("mini-app")) return;
+      byId("tg-settings").hidden = false;
+      byId("tg-status").textContent = "Привязка Telegram недоступна";
+      byId("tg-hint").textContent = "На этом сервере можно входить по логину и паролю.";
+      byId("tg-retry").hidden = true;
+      return;
+    }
     byId("tg-settings").hidden = false;
     byId("tg-status").textContent = "Не удалось проверить привязку";
     byId("tg-hint").textContent = "Проверь соединение и повтори запрос.";
@@ -701,7 +710,8 @@ async function telegramAction(action) {
       hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем открой «Профиль».";
     } else if (error.code === "TELEGRAM_INVALID" || error.code === "TELEGRAM_CONFLICT") {
       discardLaunch();
-      if (!login) renderTelegram(false);
+      if (!login) await loadTelegram();
+      if (session !== accessToken) return;
       hint = error.code === "TELEGRAM_INVALID"
         ? "Ссылка для входа устарела. Снова открой /app в чате с ботом."
         : "Этот запуск уже использован или аккаунт связан с другим профилем. Снова открой /app и проверь привязку.";

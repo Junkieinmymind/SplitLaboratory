@@ -67,6 +67,12 @@ def test_browser():
         js(f"q('[data-section={section}]').click()")
         wait(f"q('#{section}').contains(document.activeElement)")
     assert js("return q('#profile-panel').open && !location.hash")
+    wait("!q('#tg-settings').hidden")
+    assert js("""
+        return q('#profile-panel summary').nextElementSibling === q('#tg-settings')
+          && q('#tg-pair').hidden && q('#tg-unpair').hidden
+          && q('#tg-status').textContent.includes('недоступна');
+    """)
     print("Mini App shortcuts passed at 320, 375 and 390 CSS pixels")
     js("""
        q('#profile-alias').value='Demo';
