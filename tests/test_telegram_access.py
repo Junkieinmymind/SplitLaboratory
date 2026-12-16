@@ -37,12 +37,15 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert c.post("/api/v1/auth/register", json=body).status_code == 201
         token = c.post("/api/v1/auth/login", json=body).json()["access_token"]
         h = {"Authorization": f"Bearer {token}"}
+        assert c.get(pair).status_code == 401
+        assert c.get(pair, headers=h).json() == {"linked": False}
         launch = signed("a")
         assert c.post(pair, json=launch).status_code == 401
         assert c.post(pair, headers=h, json=signed("expired", 600)).status_code == 400
         assert c.post(pair, headers=h, json={"init_data": "bad"}).status_code == 400
         assert c.post(login, json=launch).status_code == 400
         assert c.post(pair, headers=h, json=launch).status_code == 200
+        assert c.get(pair, headers=h).json() == {"linked": True}
         assert c.post(login, json=launch).status_code == 409
         jwt = c.post(login, json=signed("b")).json()["access_token"]
         assert c.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + jwt}).json()["username"] == "demo_owner"
@@ -56,6 +59,7 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         bot = AsyncMock()
         bot.token = TOKEN
         subscribers = Subscriptions()
+        subscribers.webapp_url = "https://demo.example.org/?source=telegram"
         # Run in the application's async context through a test-only route.
         @c.app.get("/test-delivery")
         async def deliver():
@@ -67,7 +71,10 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
 
         assert c.get("/test-delivery").json()
         bot.send_message.assert_awaited_once()
+        keyboard = bot.send_message.await_args.kwargs["reply_markup"]
+        assert keyboard.inline_keyboard[0][0].web_app.url == subscribers.webapp_url + "&section=payments"
         assert c.delete(pair, headers=h).status_code == 200
+        assert c.get(pair, headers=h).json() == {"linked": False}
 
         @c.app.get("/test-detach")
         async def detach():
@@ -140,3 +147,24 @@ def test_subscription_revoked_during_delivery(monkeypatch):
 
     asyncio.run(scenario(True))
     asyncio.run(scenario(False))
+
+
+def test_telegram_shop_reads_active_database_products(tmp_path):
+    pytest.importorskip("aiogram")
+    from splitlab.models import Product
+    from splitlab.telegram_shop import get_item
+
+    app = api.create_app(tmp_path / "store.sqlite3", auth_secret_key="a" * 48)
+
+    @app.get("/test-catalogue")
+    async def catalogue():
+        await Product.all().update(is_active=False)
+        assert await get_item(0, True) == (None, 0)
+        await Product.filter(product_id="headphones").update(is_active=True, price_minor=810001)
+        item, count = await get_item(0, True)
+        assert count == 1 and item.price == 810001 and item.key == "headphones"
+        assert await get_item(1, True) == (None, 1)
+        return True
+
+    with TestClient(app) as client:
+        assert client.get("/test-catalogue").json()

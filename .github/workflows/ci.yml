@@ -86,6 +86,14 @@ jobs:
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.telegram.yml config --quiet
           docker build --tag splitlab:test .
+          docker run --rm -i --network none splitlab:test python - <<'PY'
+          from gigachat import GigaChat
+          from splitlab.explanations import explain_async
+          with GigaChat(credentials="offline-fixture", timeout=3.0, max_retries=0,
+                        verify_ssl_certs=True) as client:
+              assert callable(client.chat.create) and callable(explain_async)
+          print("GigaChat SDK ready in offline container")
+          PY
           docker run --rm splitlab:test python -m splitlab.showcase
           docker run --rm splitlab:test python -m splitlab --help
           docker volume create splitlab-smoke-data

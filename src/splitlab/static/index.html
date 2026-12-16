@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="SplitLab — учебный BNPL-симулятор с виртуальным балансом, прозрачным расчётом и графиком платежей.">
   <meta name="theme-color" content="#17231f">
   <title>SplitLab — осознанные покупки и платежи</title>
@@ -54,7 +54,8 @@
       </div>
       <div class="auth-layout">
         <div class="surface auth-card">
-          <button type="button" class="button button-dark" id="tg-login" hidden>Войти через привязанный Telegram</button>
+          <button type="button" class="button button-dark" id="tg-login" hidden>Войти через Telegram</button>
+          <p id="tg-login-hint" class="small-muted" hidden>Уже привязал аккаунт? Войди одной кнопкой. Впервые здесь? Зарегистрируйся и привяжи Telegram в профиле.</p>
           <div class="auth-tabs" role="tablist" aria-label="Авторизация">
             <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true">Войти</button>
             <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false">Регистрация</button>
@@ -82,6 +83,24 @@
     </section>
 
     <section class="workspace" id="workspace" hidden>
+      <nav id="mini-nav" aria-label="Разделы кабинета">
+        <button type="button" data-section="profile-panel" aria-controls="profile-panel">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg>
+          Профиль
+        </button>
+        <button type="button" data-section="account" aria-controls="account">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h15a2 2 0 0 1 2 2v10H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2l12-2v4M21 11h-5a2 2 0 0 0 0 4h5"/></svg>
+          Кошелёк
+        </button>
+        <button type="button" data-section="catalog" aria-controls="catalog">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+          Каталог
+        </button>
+        <button type="button" data-section="payments" aria-controls="payments">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v15H3zM7 3v5M17 3v5M3 11h18M8 16l2 2 5-5"/></svg>
+          Платежи
+        </button>
+      </nav>
       <div class="workspace-heading">
         <div><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h2>Привет, <span id="user-name">пользователь</span></h2><p class="muted">Управляй учебными операциями и следи за платежами.</p></div>
         <button type="button" id="logout-button" class="button button-light">Выйти</button>
@@ -107,11 +126,16 @@
           <p class="small-muted">Без отметки меняется только псевдоним. Удаление анкеты сохраняет заказы и историю платежей.</p>
           <p class="form-message" id="profile-message" role="status" aria-live="polite"></p>
         </form>
-        <div class="profile-actions">
-          <button class="button button-light" id="tg-pair" type="button" hidden>Привязать Telegram</button>
-          <button class="button button-light" id="tg-unpair" type="button">Отвязать Telegram</button>
-        </div>
-        <p id="tg-message" class="form-message" role="status"></p>
+        <section id="tg-settings" aria-label="Вход через Telegram" hidden>
+          <strong id="tg-status">Telegram</strong>
+          <p id="tg-hint" class="small-muted"></p>
+          <div class="profile-actions">
+            <button class="button button-dark" id="tg-pair" type="button" hidden>Привязать Telegram</button>
+            <button class="button button-light" id="tg-unpair" type="button" hidden>Отвязать Telegram</button>
+            <button class="button button-light" id="tg-retry" type="button" hidden>Проверить ещё раз</button>
+          </div>
+          <p id="tg-message" class="form-message" role="status"></p>
+        </section>
       </details>
 
       <section id="account" class="section account-section">
@@ -135,6 +159,7 @@
 
       <section id="catalog" class="section">
         <div class="section-heading"><div><p class="eyebrow">02 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div><p>Выбери вымышленный товар, чтобы создать заявку на оплату частями.</p></div>
+        <span id="catalog-message" role="status"></span>
         <div id="products" class="product-grid" aria-live="polite"><div class="loading-card">Загружаем каталог…</div></div>
       </section>
 

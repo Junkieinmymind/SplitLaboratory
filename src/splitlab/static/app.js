@@ -111,6 +111,10 @@ function showWorkspace() {
 }
 function clearSession() {
   showMessage("tg-message", "");
+  byId("tg-settings").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
+  discardLaunch();
+  launchTarget = null;
+  showMessage("catalog-message", "");
   accessToken = null;
   currentUser = null;
   resetProfile();
@@ -198,10 +202,55 @@ function renderProducts() {
     container.append(card);
   });
 }
+// A Telegram link is a navigation hint only. The API supplies the product and price.
+function readLaunchTarget() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("source") !== "telegram") return null;
+  const product = params.get("product");
+  const payments = params.get("section") === "payments";
+  if (!product && !payments) return null;
+  params.delete("product");
+  params.delete("section");
+  history.replaceState(null, "", location.pathname + "?" + params + location.hash);
+  return payments ? {payments: true} : {product};
+}
+let launchTarget = readLaunchTarget();
+
+async function followLaunchTarget(token) {
+  const target = launchTarget;
+  if (!target || token !== accessToken) return;
+  if (target.payments) {
+    launchTarget = null;
+    goToSection("payments");
+    return;
+  }
+  try {
+    if (!/^[^/\\?#]{1,64}$/u.test(target.product) || [".", ".."].includes(target.product)) {
+      throw new ApiError(404, "NOT_FOUND");
+    }
+    const product = await request("/products/" + encodeURIComponent(target.product));
+    if (target !== launchTarget || token !== accessToken) return;
+    if (product.product_id !== target.product || product.is_active !== true) {
+      throw new ApiError(404, "NOT_FOUND");
+    }
+    selectProduct(product);
+    showMessage("application-message", "Товар из Telegram. Проверь текущую цену и данные перед отправкой заявки.");
+  } catch (error) {
+    if (target !== launchTarget || token !== accessToken) return;
+    launchTarget = null;
+    goToSection("catalog");
+    showMessage("catalog-message", error.status === 404
+      ? "Этот товар больше недоступен. Выбери другой в каталоге."
+      : "Не удалось открыть товар из Telegram. Выбери товар из каталога или снова открой его из чата.", "error");
+  }
+}
+
 function selectProduct(product) {
+  launchTarget = null;
+  showMessage("catalog-message", "");
   byId("selected-product-id").value = product.product_id;
   byId("selected-product").textContent = product.name + " · " + rubles(product.price);
-  byId("application").scrollIntoView({ behavior: "smooth", block: "start" });
+  byId("application").scrollIntoView({ block: "start" });
   showMessage("application-message", "Товар выбран. Заполни профиль и отправь заявку.");
 }
 const profileNames = ["income", "monthly_expenses", "existing_obligations"];
@@ -337,6 +386,45 @@ byId("profile-use").addEventListener("click", () => {
   }
 });
 
+function offerAlternatives(card, limit, excludedId) {
+  const button = node("button", "button button-light", "Показать товары в пределах лимита");
+  button.type = "button";
+  const list = node("div", "profile-actions");
+  list.setAttribute("aria-live", "polite");
+  button.addEventListener("click", async () => {
+    const session = accessToken;
+    setButtonBusy(button, true, "Ищем товары…");
+    list.replaceChildren();
+    try {
+      const params = new URLSearchParams({price_max: limit, page_size: "4"});
+      const result = await request("/products?" + params);
+      if (session !== accessToken || !button.isConnected) return;
+      const options = result.items.filter(p => p.is_active && p.product_id !== excludedId &&
+        Number(p.price) >= 0.04 && Number(p.price) <= Number(limit)).slice(0, 3);
+      if (!options.length) {
+        list.append(node("p", "small-muted", "Сейчас подходящих товаров нет."));
+        return;
+      }
+      list.append(node("p", "small-muted", "Цены укладываются в расчётный лимит. Каждая заявка проверяется отдельно."));
+      for (const product of options) {
+        const pick = node("button", "pick-button", product.name + " · " + rubles(product.price));
+        pick.type = "button";
+        pick.addEventListener("click", () => {
+          selectProduct(product);
+          card.replaceChildren(node("p", "small-muted", "Проверь данные и отправь новую заявку."));
+        });
+        list.append(pick);
+      }
+      button.hidden = true;
+    } catch (error) {
+      if (session === accessToken && button.isConnected) {
+        list.append(node("p", "form-message error", "Не удалось загрузить варианты. Попробуй ещё раз."));
+      }
+    } finally { setButtonBusy(button, false); }
+  });
+  card.append(button, list);
+}
+
 function renderDecision(data) {
   const card = byId("decision-card");
   card.replaceChildren();
@@ -351,7 +439,9 @@ function renderDecision(data) {
     ["Решение", statusLabel(decision.status || data.status || "pending")],
     ["Товар", (data.product && data.product.name) || data.order?.product?.name || catalog.find(p => p.product_id === productId)?.name || productId || "—"],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
-    ["Источник объяснения", data.explanation_source || decision.explanation_source || "template"]
+    ["Расчёт", "Правила SplitLab"],
+    ["Пояснение", (data.explanation_source || decision.explanation_source) === "llm"
+      ? "GigaChat" : "Шаблон SplitLab"]
   ];
   facts.forEach(([label, value]) => {
     const row = node("div", "metric-row");
@@ -361,6 +451,9 @@ function renderDecision(data) {
   });
   const explanation = data.explanation || decision.explanation;
   if (explanation) card.append(node("p", "explanation", explanation));
+  if (decision.status === "rejected" && decision.reason_code === "requested_amount_exceeds_limit") {
+    offerAlternatives(card, decision.limit, productId);
+  }
   if (decision.reason_code === "OVERDUE_ACTIVE") {
     card.append(node("p", "privacy-note", "Новая покупка заблокирована из-за фактического статуса активной просрочки."));
   }
@@ -579,11 +672,14 @@ async function enterWorkspace(token) {
   try {
     currentUser = await request("/auth/me");
     showWorkspace();
+    updateShortcut();
+    void loadTelegram();
     showMessage("auth-message", "");
     await Promise.all([loadProfile(), refreshWorkspace()]);
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
     dateInput.value = defaultDueDate();
+    await followLaunchTarget(token);
   } catch (error) {
     if (accessToken !== token) return;
     clearSession();
@@ -595,15 +691,96 @@ async function enterWorkspace(token) {
 let launchData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
 if (launchData) {
   history.replaceState(null, "", location.pathname + location.search);
-  byId("tg-login").hidden = false;
-  byId("tg-pair").hidden = false;
+  document.documentElement.classList.add("mini-app");
+  byId("tg-login").hidden = byId("tg-login-hint").hidden = false;
 }
+
+const shortcuts = Array.from(byId("mini-nav").querySelectorAll("button"));
+function updateShortcut() {
+  if (!accessToken || !byId("mini-nav").offsetWidth) return;
+  let active = shortcuts[0];
+  for (const button of shortcuts) {
+    const section = byId(button.dataset.section);
+    if (section.getBoundingClientRect().top <= window.innerHeight * 0.4) active = button;
+  }
+  for (const button of shortcuts) {
+    if (button === active) button.setAttribute("aria-current", "location");
+    else button.removeAttribute("aria-current");
+  }
+}
+function goToSection(id) {
+  launchTarget = null;
+  const section = byId(id);
+  if (id === "profile-panel") section.open = true;
+  const heading = section.querySelector("summary, h2");
+  if (heading.tagName !== "SUMMARY") heading.tabIndex = -1;
+  heading.focus({preventScroll: true});
+  section.scrollIntoView({block: "start"});
+  updateShortcut();
+}
+for (const button of shortcuts) {
+  button.addEventListener("click", () => goToSection(button.dataset.section));
+}
+window.addEventListener("scroll", updateShortcut, {passive: true});
+window.addEventListener("resize", updateShortcut);
+if (document.documentElement.classList.contains("mini-app")) {
+  byId("profile-panel").querySelector("summary").after(byId("tg-settings"));
+  for (const brand of document.querySelectorAll("a.brand")) {
+    brand.addEventListener("click", event => {
+      event.preventDefault();
+      window.scrollTo({top: 0});
+    });
+  }
+}
+
+function discardLaunch() {
+  launchData = null;
+  byId("tg-login").hidden = byId("tg-login-hint").hidden = byId("tg-pair").hidden = true;
+}
+
+function renderTelegram(linked) {
+  byId("tg-settings").hidden = false;
+  byId("tg-retry").hidden = true;
+  byId("tg-unpair").hidden = !linked;
+  byId("tg-pair").hidden = linked || !launchData;
+  byId("tg-status").textContent = linked ? "Telegram привязан" : "Telegram не привязан";
+  byId("tg-hint").textContent = linked
+    ? "При следующем открытии можно войти через Telegram. Для напоминаний отправь боту /notify. Отключить их можно командой /stop."
+    : launchData ? "Привяжи аккаунт, чтобы в следующий раз войти без пароля. Напоминания включаются отдельно."
+    : "Для привязки открой приложение заново через /app в личном чате с ботом и войди с паролем.";
+}
+async function loadTelegram() {
+  const session = accessToken;
+  byId("tg-retry").disabled = true;
+  try {
+    const result = await request("/users/me/telegram");
+    if (session !== accessToken || typeof result.linked !== "boolean") return;
+    renderTelegram(result.linked);
+  } catch (error) {
+    if (session !== accessToken) return;
+    if (error.status === 404) {
+      if (!document.documentElement.classList.contains("mini-app")) return;
+      byId("tg-settings").hidden = false;
+      byId("tg-status").textContent = "Привязка Telegram недоступна";
+      byId("tg-hint").textContent = "На этом сервере можно входить по логину и паролю.";
+      byId("tg-retry").hidden = true;
+      return;
+    }
+    byId("tg-settings").hidden = false;
+    byId("tg-status").textContent = "Не удалось проверить привязку";
+    byId("tg-hint").textContent = "Проверь соединение и повтори запрос.";
+    byId("tg-retry").hidden = false;
+  } finally { byId("tg-retry").disabled = false; }
+}
+byId("tg-retry").addEventListener("click", loadTelegram);
 
 async function telegramAction(action) {
   const login = action === "login";
   const unlink = action === "unpair";
   const message = login ? "auth-message" : "tg-message";
   const button = byId("tg-" + action);
+  const session = accessToken;
+  if (button.disabled || button.hidden || (!unlink && !launchData)) return;
   if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
     "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
   setButtonBusy(button, true, "Проверяем…");
@@ -612,14 +789,30 @@ async function telegramAction(action) {
       method: unlink ? "DELETE" : "POST",
       body: unlink ? undefined : JSON.stringify({ init_data: launchData })
     });
-    launchData = null;
-    byId("tg-login").hidden = byId("tg-pair").hidden = true;
+    if (accessToken !== session) return;
+    discardLaunch();
     if (login) await enterWorkspace(result.access_token);
-    else showMessage(message, unlink ? "Привязка удалена." : "Telegram привязан. Для напоминаний отправь /notify боту.", "success");
+    else {
+      renderTelegram(result.linked);
+      showMessage(message, unlink ? "Привязка удалена." : "Готово. Теперь можно входить через Telegram.", "success");
+    }
   } catch (error) {
-    showMessage(message, error.code === "TELEGRAM_NOT_LINKED" ?
-      "Войди с паролем и привяжи Telegram в профиле." :
-      "Проверь привязку и заново открой приложение из личного чата с ботом.", "error");
+    if (accessToken !== session) return;
+    let hint = "Не удалось связаться с Telegram. Попробуй ещё раз.";
+    if (error.code === "TELEGRAM_NOT_LINKED") {
+      setAuthMode("login");
+      hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем открой «Профиль».";
+    } else if (error.code === "TELEGRAM_INVALID" || error.code === "TELEGRAM_CONFLICT") {
+      discardLaunch();
+      if (!login) await loadTelegram();
+      if (session !== accessToken) return;
+      hint = error.code === "TELEGRAM_INVALID"
+        ? "Ссылка для входа устарела. Снова открой /app в чате с ботом."
+        : "Этот запуск уже использован или аккаунт связан с другим профилем. Снова открой /app и проверь привязку.";
+    } else if (error.status === 404 || error.code === "TELEGRAM_DISABLED") {
+      hint = "Вход через Telegram недоступен. Используй логин и пароль.";
+    } else if (error.code === "NETWORK_ERROR") hint = errorText(error);
+    showMessage(message, hint, "error");
   } finally { setButtonBusy(button, false); }
 }
 for (const action of ["login", "pair", "unpair"]) {

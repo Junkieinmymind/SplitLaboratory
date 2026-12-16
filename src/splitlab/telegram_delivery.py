@@ -14,6 +14,7 @@ class Subscriptions:
     def __init__(self):
         # A restart is a fresh opt-in. Do not retain raw chat identifiers in SQLite.
         self.chats = {}
+        self.webapp_url = None
 
     async def subscribe(self, bot, chat_id):
         identity = fingerprint(bot.token, chat_id)
@@ -54,7 +55,12 @@ class Subscriptions:
                         # /stop or unlink may have arrived while awaiting database reads.
                         if not await still_subscribed():
                             break
-                        await bot.send_message(chat_id, item.message_text)
+                        options = {}
+                        if self.webapp_url:
+                            from splitlab.telegram_shop import payment_link
+
+                            options["reply_markup"] = payment_link(self.webapp_url)
+                        await bot.send_message(chat_id, item.message_text, **options)
                         delivered.add(item.reminder_id)
             except Exception:
                 logger.warning("Notification unavailable. Retrying at the next interval.")

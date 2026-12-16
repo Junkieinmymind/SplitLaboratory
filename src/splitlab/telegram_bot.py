@@ -37,7 +37,31 @@ def launch_button(url):
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
     button = InlineKeyboardButton(text="Открыть SplitLab", web_app=WebAppInfo(url=url))
-    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [button],
+        [InlineKeyboardButton(text="Посмотреть пример без входа", callback_data="tour:0")],
+        [InlineKeyboardButton(text="Выбрать товар", callback_data="shop:0"),
+         InlineKeyboardButton(text="Мои платежи", web_app=WebAppInfo(url=url + "&section=payments"))],
+    ])
+
+
+def tour_page(index, url):
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+    steps = walkthrough()
+    index = max(0, min(index, len(steps) - 1))
+    row = []
+    if index:
+        row.append(InlineKeyboardButton(text="← Назад", callback_data=f"tour:{index - 1}"))
+    if index + 1 < len(steps):
+        row.append(InlineKeyboardButton(text="Дальше →", callback_data=f"tour:{index + 1}"))
+    else:
+        row.append(InlineKeyboardButton(text="Сначала", callback_data="tour:0"))
+    rows = [row]
+    if url:
+        rows.append([InlineKeyboardButton(text="Открыть SplitLab", web_app=WebAppInfo(url=url))])
+    text = f"Пример рассрочки · шаг {index + 1}/{len(steps)}\n\n{steps[index]}"
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 async def demo(message):
@@ -71,9 +95,14 @@ def build_dispatcher(url=None, subscriptions=None):
 
     from aiogram.fsm.storage.memory import SimpleEventIsolation
 
-    dispatcher = Dispatcher(events_isolation=SimpleEventIsolation())
+    from splitlab.telegram_shop import register_shop
 
-    async def guide(message):
+    dispatcher = Dispatcher(events_isolation=SimpleEventIsolation())
+    register_shop(dispatcher, url, live=subscriptions is not None)
+    if subscriptions is not None:
+        subscriptions.webapp_url = url
+
+    async def guide(message, command=None):
         private = message.chat.type == "private"
         text = (
             "SplitLab · учебная рассрочка\n\n"
@@ -84,6 +113,19 @@ def build_dispatcher(url=None, subscriptions=None):
             "/help — список команд\n"
             "Используй только вымышленные данные. Реальных списаний нет."
         )
+        if private and url and command and command.command in ("start", "app"):
+            text = (
+                "SplitLab · учебная рассрочка\n\n"
+                "Выбери товар и посмотри, как распределятся четыре платежа. "
+                "Деньги виртуальные. Используй вымышленные данные.\n\n"
+                "Начни с примера или выбери товар и попробуй внести четыре взноса в чате. "
+                "Для своей покупки открой приложение.\n\n"
+                "/demo — расчёт лимита · /help — все команды"
+            )
+            await message.answer(text, reply_markup=launch_button(url))
+            return
+        if private:
+            text += "\n/catalog — товары и тренировка\n/payments — открыть график платежей"
         if private and subscriptions is not None:
             text += "\n/notify — включить напоминания после привязки\n/stop — отключить"
         if url and private:
@@ -100,8 +142,32 @@ def build_dispatcher(url=None, subscriptions=None):
         if command.command == "next":
             index = min(index + 1, len(steps) - 1)
         await state.update_data(step=index)
-        hint = "/next — дальше" if index + 1 < len(steps) else "/reset — сначала"
-        await message.answer(f"Учебный пример · {index + 1}/{len(steps)}\n{steps[index]}\n\n{hint}")
+        text, keyboard = tour_page(index, url)
+        await message.answer(text, reply_markup=keyboard)
+
+    async def navigate(query, state):
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.types import Message
+
+        message = query.message
+        if not isinstance(message, Message) or message.chat.type != "private":
+            await query.answer()
+            return
+        index = int(query.data.split(":")[1])
+        if index >= len(walkthrough()):
+            await query.answer("Открой пример заново командой /tour")
+            return
+        await query.answer()
+        text, keyboard = tour_page(index, url)
+        if message.text != text:
+            try:
+                await message.edit_text(text, reply_markup=keyboard)
+            except TelegramBadRequest as exc:
+                if "message is not modified" not in exc.message.lower():
+                    await message.answer(text, reply_markup=keyboard)
+        await state.update_data(step=index)
+
+    dispatcher.callback_query.register(navigate, F.data.regexp(r"^tour:[0-9]{1,2}$"))
 
     async def project(message):
         await message.answer(
@@ -119,7 +185,10 @@ def build_dispatcher(url=None, subscriptions=None):
         elif await subscriptions.subscribe(bot, message.chat.id):
             await message.answer("Напоминания включены до перезапуска бота. Отключить — /stop.")
         else:
-            await message.answer("Сначала открой приложение и привяжи Telegram в профиле.")
+            await message.answer(
+                "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /notify.",
+                reply_markup=launch_button(url) if url else None,
+            )
 
     dispatcher.message.register(tour, Command("tour", "reset", "next", "progress"), F.chat.type == "private")
     dispatcher.message.register(project, Command("project"))

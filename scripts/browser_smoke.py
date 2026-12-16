@@ -27,7 +27,14 @@ def test_browser():
         "args": ["--headless", "--no-sandbox", "--window-size=390,844", "--disable-dev-shm-usage"]}}
     session = call("/session", {"capabilities": {"alwaysMatch": options}})["sessionId"]
     base = "/session/" + session
-    call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram"})
+    def viewport(width):
+        call(base + "/goog/cdp/execute", {
+            "cmd": "Emulation.setDeviceMetricsOverride",
+            "params": {"width": width, "height": 812, "deviceScaleFactor": 1, "mobile": True},
+        })
+
+    viewport(375)
+    call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram&product=headphones"})
 
     def js(code):
         return call(base + "/execute/sync", {"script": "const q=s=>document.querySelector(s);" + code, "args": []})
@@ -40,6 +47,7 @@ def test_browser():
         raise AssertionError(expression + " " + str(js(
             "return [...document.querySelectorAll('.form-message')].map(e=>e.textContent)")))
 
+    assert js("return q('#tg-login').hidden && q('#mini-nav').offsetWidth === 0")
     js("""
        q('#show-register').click();
        q('#register-form [name=username]').value='browser_demo';
@@ -47,8 +55,32 @@ def test_browser():
        q('#register-form button').click();
     """)
     wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled")
+    wait("q('#selected-product-id').value === 'headphones'")
+    assert js("""
+        return !location.search.includes('product=') && q('#selected-product').textContent.includes('наушники')
+          && !q('#orders-list .data-row') && !q('#decision-card .explanation');
+    """)
+    print("Telegram product selection passed without automatic submission")
+    for width in (320, 375, 390):
+        viewport(width)
+        assert js("""
+            const bar = q('#mini-nav');
+            return bar.offsetWidth === window.innerWidth &&
+              [...bar.children].every(b => b.offsetHeight >= 44 &&
+                b.getBoundingClientRect().right <= window.innerWidth);
+        """), f"Mini App navigation at {width}px"
+    for section in ("catalog", "payments", "account", "profile-panel"):
+        js(f"q('[data-section={section}]').click()")
+        wait(f"q('#{section}').contains(document.activeElement)")
+    assert js("return q('#profile-panel').open && !location.hash")
+    wait("!q('#tg-settings').hidden")
+    assert js("""
+        return q('#profile-panel summary').nextElementSibling === q('#tg-settings')
+          && q('#tg-pair').hidden && q('#tg-unpair').hidden
+          && q('#tg-status').textContent.includes('недоступна');
+    """)
+    print("Mini App shortcuts passed at 320, 375 and 390 CSS pixels")
     js("""
-       q('#profile-panel').open=true;
        q('#profile-alias').value='Demo';
        q('#profile-form [name=income]').value='90000';
        q('#profile-form [name=monthly_expenses]').value='35000';
@@ -64,7 +96,7 @@ def test_browser():
     """)
     wait("q('#transactions-list .data-row') && !q('#topup-form button').disabled")
     js("""
-       [...document.querySelectorAll('.product-card')].find(e=>e.textContent.includes('наушники')).querySelector('button').click();
+       if (q('#selected-product-id').value !== 'headphones') throw Error('lost selection');
        q('#application-form button[type=submit]').click();
     """)
     wait("q('#decision-card .explanation') && document.querySelectorAll('#installments-list button').length===4")
@@ -73,6 +105,25 @@ def test_browser():
         wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
         wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
     wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
+    wait("!q('#application-form button[type=submit]').disabled")
+    js("""
+       [...document.querySelectorAll('.product-card')].find(
+         card => card.textContent.includes('Монитор')
+       ).querySelector('.pick-button').click();
+       q('#application-form button[type=submit]').click();
+    """)
+    wait("q('#decision-card .declined') && q('#decision-card button')")
+    js("q('#decision-card button').click()")
+    wait("q('#decision-card .pick-button')")
+    assert js("""
+        return document.querySelectorAll('#decision-card .pick-button').length <= 3 &&
+          q('#decision-card').textContent.includes('Шаблон SplitLab') &&
+          !q('#decision-card .pick-button').textContent.includes('Монитор');
+    """)
+    js("q('#decision-card .pick-button').click()")
+    wait("q('#selected-product-id').value !== 'monitor' && !q('#decision-card .status-pill')")
+    assert js("return document.querySelectorAll('#orders-list article').length === 1")
+    print("Price rejection, filtered alternatives and explicit resubmission passed")
     # Five existing operations plus 16 small top-ups force a second ledger page.
     for index in range(16):
         js("q('#topup-form [name=amount]').value='1'; q('#topup-form button').click()")
@@ -90,6 +141,23 @@ def test_browser():
     print("Chrome keyboard navigation passed on 21 real wallet entries")
     js("q('#logout-button').click()")
     wait("q('#workspace').hidden && !q('#profile-alias').value")
+    assert js("return q('#mini-nav').offsetWidth === 0")
+
+    def reopen(target):
+        call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram&" + target})
+        js("""
+           q('#login-form [name=username]').value='browser_demo';
+           q('#login-form [name=password]').value='browser fixture password';
+           q('#login-form button').click();
+        """)
+
+    reopen("section=payments")
+    wait("q('#payments').contains(document.activeElement) && !q('#installments-list button')")
+    assert js("return !location.search.includes('section=') && !q('#selected-product-id').value")
+    reopen("product=unavailable-item")
+    wait("q('#catalog-message').textContent.includes('недоступен')")
+    assert js("return !q('#selected-product-id').value && q('#catalog').contains(document.activeElement)")
+    print("Telegram payments and unavailable product recovery passed")
     print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")
 
 

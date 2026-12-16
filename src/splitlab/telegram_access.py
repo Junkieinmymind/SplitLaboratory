@@ -66,6 +66,10 @@ def telegram_router(token, secret, ttl, current_user):
         except IntegrityError:
             raise HTTPException(409, "TELEGRAM_CONFLICT") from None
 
+    @router.get("/users/me/telegram")
+    async def status(user: User = Depends(current_user)):
+        return {"linked": await TelegramLink.filter(user_id=user.user_id).exists()}
+
     @router.post("/users/me/telegram")
     async def link(payload: Launch, user: User = Depends(current_user)):
         await consume(payload, user)

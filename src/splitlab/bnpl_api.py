@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
@@ -60,7 +59,7 @@ from splitlab.underwriting import (
 )
 from splitlab.risk import calculate_limit_minor
 from splitlab import timeline
-from splitlab.explanations import explain_decision_minor
+from splitlab.explanations import explain_async
 
 DEMO_NOTICE = (
     "Это учебная симуляция. Баланс и операции виртуальные; реальные деньги "
@@ -604,9 +603,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             history=history,
             requested_amount_minor=product.price_minor,
         ).to_dict()
-        explanation, explanation_mode = await asyncio.to_thread(
-            explain_decision_minor, risk_decision
-        )
+        explanation, explanation_mode = await explain_async(risk_decision)
         today = (await timeline.business_now(user.user_id)).date()
         first_due_date = payload.first_due_date or (today + timedelta(days=7))
         if first_due_date > date.max - timedelta(days=21):
