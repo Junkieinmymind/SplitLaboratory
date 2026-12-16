@@ -23,6 +23,7 @@ from splitlab.bnpl_api import create_bnpl_router, seed_catalogue
 from splitlab.config import settings
 from splitlab.daily_backup import daily_backups
 from splitlab.db import build_tortoise_config
+from splitlab.migrate import needs_schema_creation
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
 from splitlab.simulator import simulate_schedule
 from splitlab.store import read_metrics, record_event
@@ -62,7 +63,7 @@ def create_app(
         async with RegisterTortoise(
             app,
             config=tortoise_config,
-            generate_schemas=True,
+            generate_schemas=needs_schema_creation(db_path),
             use_tz=True,
             timezone="UTC",
         ):
