@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from splitlab import offsite
 from splitlab.backup import _check_path, _digest, backup, restore
 
 LOG = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ def run_daily(source: Path, root: Path, today: date) -> Path:
             restore(staged, restored, digest)
             published = folder / f"{today}-{uuid4().hex}-{digest}.sqlite3"
             os.link(staged, published)
+    if os.getenv("SPLITLAB_RESTIC_REPOSITORY", "").strip():
+        offsite.archive(published, offsite.environment())
     _rotate(folder, today)
     return published
 
@@ -94,6 +97,8 @@ async def _worker(source: Path, root: Path, stop: asyncio.Event) -> None:
 async def daily_backups(source: Path) -> AsyncIterator[None]:
     location = os.getenv("SPLITLAB_BACKUP_DIR", "").strip()
     if not location:
+        if os.getenv("SPLITLAB_RESTIC_REPOSITORY", "").strip():
+            LOG.error("Offsite backup inactive: missing SPLITLAB_BACKUP_DIR")
         yield
         return
     stop = asyncio.Event()
