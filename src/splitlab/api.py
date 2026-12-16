@@ -21,6 +21,7 @@ from splitlab.agents import run_assessment
 from splitlab.auth import create_auth_router
 from splitlab.bnpl_api import create_bnpl_router, seed_catalogue
 from splitlab.config import settings
+from splitlab.daily_backup import daily_backups
 from splitlab.db import build_tortoise_config
 from splitlab.schemas import AssessmentRequest, HealthResponse, SimulationRequest
 from splitlab.simulator import simulate_schedule
@@ -66,7 +67,8 @@ def create_app(
             timezone="UTC",
         ):
             await seed_catalogue()
-            yield
+            async with daily_backups(db_path):
+                yield
 
     application = FastAPI(
         title="SplitLab API",
