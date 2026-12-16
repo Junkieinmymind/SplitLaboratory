@@ -89,6 +89,45 @@ async def demo(message):
     )
 
 
+async def linked_summary(token, chat_id):
+    from splitlab.models import TelegramLink
+    from splitlab.payment_summary import payment_totals
+    from splitlab.telegram_access import fingerprint
+    from splitlab.timeline import refresh_schedule
+
+    filters = {"identity": fingerprint(token, chat_id), "user__is_active": True, "user__role": "user"}
+    link = await TelegramLink.filter(**filters).first()
+    if not link:
+        return None
+    await refresh_schedule(link.user_id)
+    stats = await payment_totals(link.user_id)
+    # The account may have been unlinked or replaced while reading the schedule.
+    if await TelegramLink.filter(**filters, user_id=link.user_id, created_at=link.created_at).exists():
+        return stats
+    return None
+
+
+def summary_text(stats):
+    if not stats["total"]:
+        return "Пока нет взносов. Оформи учебную покупку в SplitLab. Тренировка /catalog в график не входит."
+    lines = [
+        "Мои учебные платежи",
+        f"Оплачено {stats['paid']} из {stats['total']} · {stats['paid_amount']} ₽",
+        f"Осталось внести {stats['outstanding']} ₽",
+    ]
+    if stats["paid"]:
+        lines.append(f"Вовремя {stats['paid_on_time']} из {stats['paid']} оплаченных ({stats['on_time_percent']}%)")
+    if stats["next_due"]:
+        label = "Ближайший платёж"
+        if stats["overdue"]:
+            lines.append(f"Просрочено взносов — {stats['overdue']}")
+            label = "Старейший долг"
+        lines.append(f"{label} · {stats['next_due']:%d.%m.%Y} · {stats['next_total']} ₽")
+    else:
+        lines.append("Все взносы оплачены.")
+    return "\n".join(lines)
+
+
 def build_dispatcher(url=None, subscriptions=None):
     from aiogram import Dispatcher, F
     from aiogram.filters import Command
@@ -122,11 +161,14 @@ def build_dispatcher(url=None, subscriptions=None):
                 "Для своей покупки открой приложение.\n\n"
                 "/demo — расчёт лимита · /help — все команды"
             )
+            if subscriptions is not None:
+                text += "\n/summary — мои взносы после привязки"
             await message.answer(text, reply_markup=launch_button(url))
             return
         if private:
             text += "\n/catalog — товары и тренировка\n/payments — открыть график платежей"
         if private and subscriptions is not None:
+            text += "\n/summary — мои взносы и остаток"
             text += "\n/notify — включить напоминания после привязки\n/stop — отключить"
         if url and private:
             text += "\n\nНажми «Открыть SplitLab» и войди или создай учебный аккаунт."
@@ -176,6 +218,30 @@ def build_dispatcher(url=None, subscriptions=None):
             "https://github.com/Junkieinmymind/SplitLaboratory/actions"
         )
 
+    async def summary(message, bot):
+        from splitlab.telegram_shop import payment_link
+
+        if not message.from_user or message.from_user.id != message.chat.id or getattr(message, "business_connection_id", None):
+            return
+        if subscriptions is None:
+            await message.answer("Для личной сводки нужен совместный запуск сервера и бота. Пример доступен в /tour.")
+            return
+        try:
+            stats = await linked_summary(bot.token, message.chat.id)
+        except Exception:
+            await message.answer("Не удалось обновить график. Попробуй /summary ещё раз.")
+            return
+        if stats is None:
+            await message.answer(
+                "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /summary.",
+                reply_markup=launch_button(url) if url else None,
+            )
+            return
+        await message.answer(
+            summary_text(stats), protect_content=True,
+            reply_markup=payment_link(url) if url and stats["total"] else launch_button(url) if url else None,
+        )
+
     async def notifications(message, bot, command):
         if subscriptions is None:
             await message.answer("Для напоминаний нужен совместный запуск сервера и бота.")
@@ -192,6 +258,7 @@ def build_dispatcher(url=None, subscriptions=None):
 
     dispatcher.message.register(tour, Command("tour", "reset", "next", "progress"), F.chat.type == "private")
     dispatcher.message.register(project, Command("project"))
+    dispatcher.message.register(summary, Command("summary"), F.chat.type == "private")
     dispatcher.message.register(notifications, Command("notify", "stop"), F.chat.type == "private")
     dispatcher.message.register(guide, Command("start", "help", "app"))
     dispatcher.message.register(demo, Command("demo"))
