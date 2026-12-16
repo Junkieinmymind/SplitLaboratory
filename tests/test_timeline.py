@@ -36,6 +36,7 @@ def test_overdue_to_paid_late_without_sql(tmp_path, monkeypatch):
         summary = "/api/v1/users/me/summary"
         stats = c.get(summary, headers=h).json()
         assert stats["overdue"] == 1 and stats["outstanding"] == "8000.00"
+        assert stats["on_time_percent"] is None and stats["paid_amount"] == "0.00"
         assert c.get(summary, headers=other).json()["total"] == 0
         assert c.post("/api/v1/underwriting/me/limit", headers=h, json=profile).json()["blocked_by_overdue"]
         for _ in range(2):
@@ -58,5 +59,7 @@ def test_overdue_to_paid_late_without_sql(tmp_path, monkeypatch):
         assert c.get("/api/v1/wallets/me", headers=h).json()["balance"] == "0.00"
         stats = c.get(summary, headers=h).json()
         assert stats["paid_late"] == 1 and stats["paid"] == 4 and stats["next_due"] is None
+        assert stats["paid_on_time"] == 3 and stats["on_time_percent"] == 75
+        assert stats["paid_amount"] == "8000.00"
         assert stats["outstanding"] == "0.00"
         assert c.get("/api/v1/orders", headers=h).json()["items"][0]["status"] == "completed"
