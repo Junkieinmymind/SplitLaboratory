@@ -34,7 +34,7 @@ def test_browser():
         })
 
     viewport(375)
-    call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram"})
+    call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram&product=headphones"})
 
     def js(code):
         return call(base + "/execute/sync", {"script": "const q=s=>document.querySelector(s);" + code, "args": []})
@@ -55,6 +55,12 @@ def test_browser():
        q('#register-form button').click();
     """)
     wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled")
+    wait("q('#selected-product-id').value === 'headphones'")
+    assert js("""
+        return !location.search.includes('product=') && q('#selected-product').textContent.includes('наушники')
+          && !q('#orders-list .data-row') && !q('#decision-card .explanation');
+    """)
+    print("Telegram product selection passed without automatic submission")
     for width in (320, 375, 390):
         viewport(width)
         assert js("""
@@ -90,7 +96,7 @@ def test_browser():
     """)
     wait("q('#transactions-list .data-row') && !q('#topup-form button').disabled")
     js("""
-       [...document.querySelectorAll('.product-card')].find(e=>e.textContent.includes('наушники')).querySelector('button').click();
+       if (q('#selected-product-id').value !== 'headphones') throw Error('lost selection');
        q('#application-form button[type=submit]').click();
     """)
     wait("q('#decision-card .explanation') && document.querySelectorAll('#installments-list button').length===4")
@@ -117,6 +123,22 @@ def test_browser():
     js("q('#logout-button').click()")
     wait("q('#workspace').hidden && !q('#profile-alias').value")
     assert js("return q('#mini-nav').offsetWidth === 0")
+
+    def reopen(target):
+        call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram&" + target})
+        js("""
+           q('#login-form [name=username]').value='browser_demo';
+           q('#login-form [name=password]').value='browser fixture password';
+           q('#login-form button').click();
+        """)
+
+    reopen("section=payments")
+    wait("q('#payments').contains(document.activeElement) && !q('#installments-list button')")
+    assert js("return !location.search.includes('section=') && !q('#selected-product-id').value")
+    reopen("product=unavailable-item")
+    wait("q('#catalog-message').textContent.includes('недоступен')")
+    assert js("return !q('#selected-product-id').value && q('#catalog').contains(document.activeElement)")
+    print("Telegram payments and unavailable product recovery passed")
     print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")
 
 

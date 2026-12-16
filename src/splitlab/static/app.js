@@ -113,6 +113,8 @@ function clearSession() {
   showMessage("tg-message", "");
   byId("tg-settings").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
   discardLaunch();
+  launchTarget = null;
+  showMessage("catalog-message", "");
   accessToken = null;
   currentUser = null;
   resetProfile();
@@ -200,7 +202,52 @@ function renderProducts() {
     container.append(card);
   });
 }
+// A Telegram link is a navigation hint only. The API supplies the product and price.
+function readLaunchTarget() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("source") !== "telegram") return null;
+  const product = params.get("product");
+  const payments = params.get("section") === "payments";
+  if (!product && !payments) return null;
+  params.delete("product");
+  params.delete("section");
+  history.replaceState(null, "", location.pathname + "?" + params + location.hash);
+  return payments ? {payments: true} : {product};
+}
+let launchTarget = readLaunchTarget();
+
+async function followLaunchTarget(token) {
+  const target = launchTarget;
+  if (!target || token !== accessToken) return;
+  if (target.payments) {
+    launchTarget = null;
+    goToSection("payments");
+    return;
+  }
+  try {
+    if (!/^[^/\\?#]{1,64}$/u.test(target.product) || [".", ".."].includes(target.product)) {
+      throw new ApiError(404, "NOT_FOUND");
+    }
+    const product = await request("/products/" + encodeURIComponent(target.product));
+    if (target !== launchTarget || token !== accessToken) return;
+    if (product.product_id !== target.product || product.is_active !== true) {
+      throw new ApiError(404, "NOT_FOUND");
+    }
+    selectProduct(product);
+    showMessage("application-message", "Товар из Telegram. Проверь текущую цену и данные перед отправкой заявки.");
+  } catch (error) {
+    if (target !== launchTarget || token !== accessToken) return;
+    launchTarget = null;
+    goToSection("catalog");
+    showMessage("catalog-message", error.status === 404
+      ? "Этот товар больше недоступен. Выбери другой в каталоге."
+      : "Не удалось открыть товар из Telegram. Выбери товар из каталога или снова открой его из чата.", "error");
+  }
+}
+
 function selectProduct(product) {
+  launchTarget = null;
+  showMessage("catalog-message", "");
   byId("selected-product-id").value = product.product_id;
   byId("selected-product").textContent = product.name + " · " + rubles(product.price);
   byId("application").scrollIntoView({ block: "start" });
@@ -588,6 +635,7 @@ async function enterWorkspace(token) {
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
     dateInput.value = defaultDueDate();
+    await followLaunchTarget(token);
   } catch (error) {
     if (accessToken !== token) return;
     clearSession();
@@ -616,16 +664,18 @@ function updateShortcut() {
     else button.removeAttribute("aria-current");
   }
 }
+function goToSection(id) {
+  launchTarget = null;
+  const section = byId(id);
+  if (id === "profile-panel") section.open = true;
+  const heading = section.querySelector("summary, h2");
+  if (heading.tagName !== "SUMMARY") heading.tabIndex = -1;
+  heading.focus({preventScroll: true});
+  section.scrollIntoView({block: "start"});
+  updateShortcut();
+}
 for (const button of shortcuts) {
-  button.addEventListener("click", () => {
-    const section = byId(button.dataset.section);
-    if (section.id === "profile-panel") section.open = true;
-    const heading = section.querySelector("summary, h2");
-    if (heading.tagName !== "SUMMARY") heading.tabIndex = -1;
-    heading.focus({preventScroll: true});
-    section.scrollIntoView({block: "start"});
-    updateShortcut();
-  });
+  button.addEventListener("click", () => goToSection(button.dataset.section));
 }
 window.addEventListener("scroll", updateShortcut, {passive: true});
 window.addEventListener("resize", updateShortcut);

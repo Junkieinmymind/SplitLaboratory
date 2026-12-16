@@ -212,3 +212,57 @@ def test_tour_navigation_and_private_launch(monkeypatch):
             assert ack.await_count == 7
 
     asyncio.run(dispatch())
+
+
+def test_private_catalogue_and_training(monkeypatch):
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import CallbackQuery, Message, Update
+
+    from splitlab.telegram_shop import Item, card
+
+    origin = webapp_url("https://demo.example.org")
+    answer, edit, ack = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "edit_text", edit)
+    monkeypatch.setattr(CallbackQuery, "answer", ack)
+
+    async def dispatch():
+        dispatcher = build_dispatcher(origin)
+        person = {"id": 123, "first_name": "Demo", "is_bot": False}
+        message = {"message_id": 1, "date": 1700000000, "from": person,
+                   "chat": {"id": 123, "type": "private"}, "text": "/catalog"}
+        query = {"id": "test", "from": person, "chat_instance": "abc", "message": message}
+        async with aiogram.Bot("123456:offline_fixture") as bot:
+            async def send(payload):
+                await dispatcher.feed_update(bot, Update.model_validate({"update_id": 1, **payload}))
+
+            await send({"message": message})
+            rows = answer.await_args.kwargs["reply_markup"].inline_keyboard
+            assert rows[-1][0].web_app.url == origin + "&product=headphones"
+            data = rows[1][0].callback_data
+            for paid in range(5):
+                await send({"callback_query": {**query, "data": data}})
+                assert f"Внесено {paid} из 4" in edit.await_args.args[0]
+                data = edit.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+            assert "Осталось внести 0 ₽" in edit.await_args.args[0]
+            await send({"callback_query": {**query, "data": "trial:0:1:0000000000000000"}})
+            assert "Каталог изменился" in answer.await_args.args[0]
+            await send({"callback_query": {**query, "data": "shop:1"}})
+            assert "клавиатура" in edit.await_args.args[0]
+            await send({"message": {**message, "text": "/payments"}})
+            button = answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+            assert button.web_app.url == origin + "&section=payments"
+            group = {**message, "chat": {"id": -4, "type": "group"}}
+            await send({"message": group})
+            await send({"callback_query": {**query, "data": "shop:1", "message": group}})
+            assert edit.await_count == 6 and answer.await_count == 3
+            assert ack.await_count == 8
+
+    asyncio.run(dispatch())
+    text, keyboard = card(Item("demo", "Монитор", 1_800_000), 0, 1, origin, 0)
+    assert "выше лимита" in text
+    assert not any(b.callback_data and b.callback_data.startswith("trial:")
+                   for row in keyboard.inline_keyboard for b in row)
+    text, keyboard = card(Item("A & B", "Товар", 101), 0, 1, origin)
+    assert "0,25 ₽ + 0,25 ₽ + 0,25 ₽ + 0,26 ₽" in text
+    assert keyboard.inline_keyboard[-1][0].web_app.url.endswith("&product=A+%26+B")

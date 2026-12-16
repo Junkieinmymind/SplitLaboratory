@@ -40,6 +40,8 @@ def launch_button(url):
     return InlineKeyboardMarkup(inline_keyboard=[
         [button],
         [InlineKeyboardButton(text="Посмотреть пример без входа", callback_data="tour:0")],
+        [InlineKeyboardButton(text="Выбрать товар", callback_data="shop:0"),
+         InlineKeyboardButton(text="Мои платежи", web_app=WebAppInfo(url=url + "&section=payments"))],
     ])
 
 
@@ -93,7 +95,12 @@ def build_dispatcher(url=None, subscriptions=None):
 
     from aiogram.fsm.storage.memory import SimpleEventIsolation
 
+    from splitlab.telegram_shop import register_shop
+
     dispatcher = Dispatcher(events_isolation=SimpleEventIsolation())
+    register_shop(dispatcher, url, live=subscriptions is not None)
+    if subscriptions is not None:
+        subscriptions.webapp_url = url
 
     async def guide(message, command=None):
         private = message.chat.type == "private"
@@ -111,12 +118,14 @@ def build_dispatcher(url=None, subscriptions=None):
                 "SplitLab · учебная рассрочка\n\n"
                 "Выбери товар и посмотри, как распределятся четыре платежа. "
                 "Деньги виртуальные. Используй вымышленные данные.\n\n"
-                "Впервые здесь? Посмотри пример без регистрации. "
+                "Начни с примера или выбери товар и попробуй внести четыре взноса в чате. "
                 "Для своей покупки открой приложение.\n\n"
                 "/demo — расчёт лимита · /help — все команды"
             )
             await message.answer(text, reply_markup=launch_button(url))
             return
+        if private:
+            text += "\n/catalog — товары и тренировка\n/payments — открыть график платежей"
         if private and subscriptions is not None:
             text += "\n/notify — включить напоминания после привязки\n/stop — отключить"
         if url and private:

@@ -59,6 +59,7 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         bot = AsyncMock()
         bot.token = TOKEN
         subscribers = Subscriptions()
+        subscribers.webapp_url = "https://demo.example.org/?source=telegram"
         # Run in the application's async context through a test-only route.
         @c.app.get("/test-delivery")
         async def deliver():
@@ -70,6 +71,8 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
 
         assert c.get("/test-delivery").json()
         bot.send_message.assert_awaited_once()
+        keyboard = bot.send_message.await_args.kwargs["reply_markup"]
+        assert keyboard.inline_keyboard[0][0].web_app.url == subscribers.webapp_url + "&section=payments"
         assert c.delete(pair, headers=h).status_code == 200
         assert c.get(pair, headers=h).json() == {"linked": False}
 
@@ -144,3 +147,24 @@ def test_subscription_revoked_during_delivery(monkeypatch):
 
     asyncio.run(scenario(True))
     asyncio.run(scenario(False))
+
+
+def test_telegram_shop_reads_active_database_products(tmp_path):
+    pytest.importorskip("aiogram")
+    from splitlab.models import Product
+    from splitlab.telegram_shop import get_item
+
+    app = api.create_app(tmp_path / "store.sqlite3", auth_secret_key="a" * 48)
+
+    @app.get("/test-catalogue")
+    async def catalogue():
+        await Product.all().update(is_active=False)
+        assert await get_item(0, True) == (None, 0)
+        await Product.filter(product_id="headphones").update(is_active=True, price_minor=810001)
+        item, count = await get_item(0, True)
+        assert count == 1 and item.price == 810001 and item.key == "headphones"
+        assert await get_item(1, True) == (None, 1)
+        return True
+
+    with TestClient(app) as client:
+        assert client.get("/test-catalogue").json()
