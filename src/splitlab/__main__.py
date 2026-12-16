@@ -39,6 +39,7 @@ def main():
         from splitlab.telegram_bot import create_bot
 
         from splitlab.telegram_delivery import Subscriptions
+        from splitlab.telegram_runtime import run_bot
 
         subscriptions = Subscriptions()
         bot, dispatcher = create_bot(require_webapp=True, subscriptions=subscriptions)
@@ -47,25 +48,12 @@ def main():
         @asynccontextmanager
         async def lifespan(application):
             async with bot.session, web_lifespan(application) as state:
-                from aiogram.exceptions import TelegramAPIError
-
-                try:
-                    info = await bot.get_webhook_info()
-                    if info.url:
-                        raise SystemExit("Telegram webhook already configured. Use a separate polling bot.")
-                    await bot.get_me()
-                except TelegramAPIError:
-                    raise RuntimeError("Telegram unavailable. Check the bot token and network.") from None
                 async with asyncio.TaskGroup() as group:
-                    notifications = group.create_task(subscriptions.run(bot))
-                    polling = group.create_task(dispatcher.start_polling(
-                        bot, handle_signals=False, close_bot_session=False
-                    ))
+                    worker = group.create_task(run_bot(bot, dispatcher, subscriptions))
                     try:
                         yield state
                     finally:
-                        notifications.cancel()
-                        polling.cancel()
+                        worker.cancel()
 
         app.router.lifespan_context = lifespan
 
