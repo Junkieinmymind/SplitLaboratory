@@ -20,7 +20,33 @@ SCENARIO = """
     return {ok:true, json:async () => result};
   };
   const check = (ok, step) => {if (!ok) throw Error(step)};
+  const defaultFetch = window.fetch;
+  let linked = false, fail = true;
+  window.confirm = () => true;
+  window.fetch = async (url, options) => {
+    if (url.endsWith('/auth/telegram')) {
+      return {ok:false, status:400, json:async () => ({error:{code:'TELEGRAM_NOT_LINKED'}})};
+    }
+    if (!url.endsWith('/users/me/telegram')) return defaultFetch(url, options);
+    if (fail) throw Error('offline');
+    if (options.method === 'POST') linked = true;
+    if (options.method === 'DELETE') linked = false;
+    return {ok:true, json:async () => ({linked})};
+  };
+  launchData = 'synthetic-only';
+  byId('tg-login').hidden = false;
+  await telegramAction('login');
+  check(launchData && byId('auth-message').textContent.includes('не привязан'), 'login fallback');
   await enterWorkspace('offline');
+  check(!byId('tg-retry').hidden && byId('tg-unpair').hidden, 'link status network failure');
+  fail = false;
+  await loadTelegram();
+  check(!byId('tg-pair').hidden && byId('tg-unpair').hidden, 'unlinked actions');
+  await telegramAction('pair');
+  check(!launchData && linked && byId('tg-pair').hidden && !byId('tg-unpair').hidden, 'link');
+  await telegramAction('unpair');
+  check(!linked && byId('tg-unpair').hidden && byId('tg-pair').hidden, 'unlink');
+  window.fetch = defaultFetch;
   byId('profile-panel').open = true;
   byId('profile-alias').value = 'Test';
   const income = profileForm.elements.namedItem('income');

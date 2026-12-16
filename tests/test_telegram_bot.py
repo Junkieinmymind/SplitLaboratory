@@ -170,3 +170,45 @@ def test_permanent_telegram_error_stops_only_bot(webhook, caplog):
     subscriptions.run.assert_not_awaited()
     sleep.assert_not_awaited()
     assert "private-marker" not in caplog.text
+
+
+def test_tour_navigation_and_private_launch(monkeypatch):
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import CallbackQuery, Message, Update
+
+    from splitlab.showcase import walkthrough
+
+    origin = webapp_url("https://demo.example.org")
+    answer, edit, ack = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "edit_text", edit)
+    monkeypatch.setattr(CallbackQuery, "answer", ack)
+
+    async def dispatch():
+        dispatcher = build_dispatcher(origin)
+        person = {"id": 123, "first_name": "Demo", "is_bot": False}
+        message = {"message_id": 1, "date": 1700000000, "from": person,
+                   "chat": {"id": 123, "type": "private"}, "text": "/start"}
+        async with aiogram.Bot("123456:offline_fixture") as bot:
+            async def send(payload):
+                await dispatcher.feed_update(bot, Update.model_validate({"update_id": 1, **payload}))
+
+            await send({"message": message})
+            keyboard = answer.await_args.kwargs["reply_markup"].inline_keyboard
+            assert keyboard[1][0].callback_data == "tour:0"
+            query = {"id": "test", "from": person, "chat_instance": "abc", "message": message}
+            for step in (0, 1, 0, 6, 0):
+                await send({"callback_query": {**query, "data": f"tour:{step}"}})
+                assert walkthrough()[step] in edit.await_args.args[0]
+                rows = edit.await_args.kwargs["reply_markup"].inline_keyboard
+                assert rows[-1][0].web_app.url == origin
+                assert rows[0][-1].callback_data == f"tour:{(step + 1) % 7}"
+            await send({"message": {**message, "text": "/progress"}})
+            assert "1/7" in answer.await_args.args[0]
+            await send({"callback_query": {**query, "data": "tour:99"}})
+            group = {**message, "chat": {"id": -4, "type": "group"}}
+            await send({"callback_query": {**query, "data": "tour:1", "message": group}})
+            assert edit.await_count == 5
+            assert ack.await_count == 7
+
+    asyncio.run(dispatch())

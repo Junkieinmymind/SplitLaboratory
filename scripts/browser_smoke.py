@@ -27,6 +27,13 @@ def test_browser():
         "args": ["--headless", "--no-sandbox", "--window-size=390,844", "--disable-dev-shm-usage"]}}
     session = call("/session", {"capabilities": {"alwaysMatch": options}})["sessionId"]
     base = "/session/" + session
+    def viewport(width):
+        call(base + "/goog/cdp/execute", {
+            "cmd": "Emulation.setDeviceMetricsOverride",
+            "params": {"width": width, "height": 812, "deviceScaleFactor": 1, "mobile": True},
+        })
+
+    viewport(375)
     call(base + "/url", {"url": "http://127.0.0.1:8011/?source=telegram"})
 
     def js(code):
@@ -40,6 +47,7 @@ def test_browser():
         raise AssertionError(expression + " " + str(js(
             "return [...document.querySelectorAll('.form-message')].map(e=>e.textContent)")))
 
+    assert js("return q('#tg-login').hidden && q('#mini-nav').offsetWidth === 0")
     js("""
        q('#show-register').click();
        q('#register-form [name=username]').value='browser_demo';
@@ -47,8 +55,20 @@ def test_browser():
        q('#register-form button').click();
     """)
     wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled")
+    for width in (320, 375, 390):
+        viewport(width)
+        assert js("""
+            const bar = q('#mini-nav');
+            return bar.offsetWidth === window.innerWidth &&
+              [...bar.children].every(b => b.offsetHeight >= 44 &&
+                b.getBoundingClientRect().right <= window.innerWidth);
+        """), f"Mini App navigation at {width}px"
+    for section in ("catalog", "payments", "account", "profile-panel"):
+        js(f"q('[data-section={section}]').click()")
+        wait(f"q('#{section}').contains(document.activeElement)")
+    assert js("return q('#profile-panel').open && !location.hash")
+    print("Mini App shortcuts passed at 320, 375 and 390 CSS pixels")
     js("""
-       q('#profile-panel').open=true;
        q('#profile-alias').value='Demo';
        q('#profile-form [name=income]').value='90000';
        q('#profile-form [name=monthly_expenses]').value='35000';
@@ -90,6 +110,7 @@ def test_browser():
     print("Chrome keyboard navigation passed on 21 real wallet entries")
     js("q('#logout-button').click()")
     wait("q('#workspace').hidden && !q('#profile-alias').value")
+    assert js("return q('#mini-nav').offsetWidth === 0")
     print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")
 
 

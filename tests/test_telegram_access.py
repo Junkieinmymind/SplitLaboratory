@@ -37,12 +37,15 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert c.post("/api/v1/auth/register", json=body).status_code == 201
         token = c.post("/api/v1/auth/login", json=body).json()["access_token"]
         h = {"Authorization": f"Bearer {token}"}
+        assert c.get(pair).status_code == 401
+        assert c.get(pair, headers=h).json() == {"linked": False}
         launch = signed("a")
         assert c.post(pair, json=launch).status_code == 401
         assert c.post(pair, headers=h, json=signed("expired", 600)).status_code == 400
         assert c.post(pair, headers=h, json={"init_data": "bad"}).status_code == 400
         assert c.post(login, json=launch).status_code == 400
         assert c.post(pair, headers=h, json=launch).status_code == 200
+        assert c.get(pair, headers=h).json() == {"linked": True}
         assert c.post(login, json=launch).status_code == 409
         jwt = c.post(login, json=signed("b")).json()["access_token"]
         assert c.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + jwt}).json()["username"] == "demo_owner"
@@ -68,6 +71,7 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         assert c.get("/test-delivery").json()
         bot.send_message.assert_awaited_once()
         assert c.delete(pair, headers=h).status_code == 200
+        assert c.get(pair, headers=h).json() == {"linked": False}
 
         @c.app.get("/test-detach")
         async def detach():

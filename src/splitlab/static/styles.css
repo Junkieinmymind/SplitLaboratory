@@ -177,6 +177,35 @@ footer .brand-mark { width:25px; height:25px; font-size:13px; }
   footer { flex-wrap:wrap; font-size:10px; }
 }
 
+#tg-login { width:100%; justify-content:center; margin-bottom:10px; }
+#tg-login-hint { line-height:1.55; margin:0 0 22px; }
+#tg-settings { padding-top:18px; margin-top:16px; border-top:1px solid var(--line); }
+#tg-settings .small-muted { margin:6px 0 0; }
+#tg-settings .profile-actions:has(> :not([hidden])) { margin-top:12px; }
+#tg-settings .profile-actions, #tg-message:empty { margin:0; min-height:0; }
+#mini-nav { display:none; }
+@media (max-width: 700px) {
+  .mini-app #mini-nav {
+    display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px;
+    position:fixed; bottom:0; inset-inline:0; z-index:8; background:white;
+    padding:6px 8px calc(7px + env(safe-area-inset-bottom, 0px));
+    border-top:1px solid var(--line); box-shadow:0 -4px 20px #17231f0a;
+  }
+  .mini-app #mini-nav button {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:6px 0; min-height:52px; gap:3px; border:none; border-radius:12px;
+    background:transparent; color:#516158; font-size:11px; font-weight:650;
+  }
+  .mini-app #mini-nav button[aria-current] { color:var(--green-dark); background:var(--soft); }
+  .mini-app .topbar nav { display:none; }
+  .mini-app:has(#workspace:not([hidden])) { scroll-padding-bottom:calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .mini-app:has(#workspace:not([hidden])) body { padding-bottom:calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .mini-app .section { scroll-margin-top:0; }
+  .mini-app .workspace-heading > div { min-width:0; }
+  .mini-app .data-row .small-action, .mini-app .text-button { min-height:44px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } }
+
 /* Compact launch inside Telegram. Keep the educational notice visible. */
 .mini-app .hero { display:block; padding:16px 0 8px; }
 .mini-app .hero-copy > :not(.hero-note), .mini-app .hero-panel { display:none; }
