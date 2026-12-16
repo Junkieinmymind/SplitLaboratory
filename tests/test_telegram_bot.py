@@ -63,7 +63,8 @@ def test_commands(monkeypatch, command, chat, configured, button):
         assert markup is None
 
 
-def test_combined_start_and_shutdown(tmp_path, monkeypatch):
+@pytest.mark.parametrize("offline", [False, True])
+def test_combined_start_and_shutdown(tmp_path, monkeypatch, offline):
     aiogram = pytest.importorskip("aiogram")
     import sys
 
@@ -81,7 +82,8 @@ def test_combined_start_and_shutdown(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "app", api.create_app(tmp_path / "test.sqlite3", auth_secret_key="x" * 48))
     from types import SimpleNamespace
     monkeypatch.setattr(aiogram.Bot, "get_webhook_info", AsyncMock(return_value=SimpleNamespace(url="")))
-    monkeypatch.setattr(aiogram.Bot, "get_me", AsyncMock())
+    check = AsyncMock(side_effect=TimeoutError if offline else None)
+    monkeypatch.setattr(aiogram.Bot, "get_me", check)
     events = []
 
     async def polling(*args, **kwargs):
@@ -100,4 +102,71 @@ def test_combined_start_and_shutdown(tmp_path, monkeypatch):
     monkeypatch.setattr(aiogram.Dispatcher, "start_polling", polling)
     monkeypatch.setattr(uvicorn, "run", serve)
     main()
-    assert events == ["started", "stopped"]
+    check.assert_awaited_once()
+    assert events == ([] if offline else ["started", "stopped"])
+
+
+def test_network_backoff_and_single_recovery(caplog):
+    pytest.importorskip("aiogram")
+    from types import SimpleNamespace
+    from unittest.mock import call
+
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import GetMe
+
+    from splitlab.telegram_runtime import run_bot
+
+    async def scenario():
+        sleep = AsyncMock()
+        bot = AsyncMock()
+        bot.get_webhook_info.return_value = SimpleNamespace(url="")
+        bot.get_me.side_effect = [
+            OSError("private-marker"), TimeoutError(), TimeoutError(), TimeoutError(),
+            TimeoutError(), TimeoutError(),
+            TelegramRetryAfter(method=GetMe(), message="private-marker", retry_after=95),
+            True,
+        ]
+        events = []
+
+        async def notifications(bot):
+            events.append("on")
+            try:
+                await asyncio.Event().wait()
+            finally:
+                events.append("off")
+
+        async def poll(bot, **kwargs):
+            assert kwargs == {"handle_signals": False, "close_bot_session": False}
+            await asyncio.sleep(0)
+
+        dispatcher = AsyncMock()
+        dispatcher.start_polling.side_effect = poll
+        await run_bot(bot, dispatcher, SimpleNamespace(run=notifications), sleep=sleep)
+        assert sleep.await_args_list == [call(n) for n in (5, 10, 20, 40, 60, 60, 95)]
+        dispatcher.start_polling.assert_awaited_once()
+        assert events == ["on", "off"]
+
+    asyncio.run(scenario())
+    assert "private-marker" not in caplog.text
+
+
+@pytest.mark.parametrize("webhook", [True, False])
+def test_permanent_telegram_error_stops_only_bot(webhook, caplog):
+    pytest.importorskip("aiogram")
+    from types import SimpleNamespace
+
+    from aiogram.exceptions import TelegramUnauthorizedError
+    from aiogram.methods import GetMe
+
+    from splitlab.telegram_runtime import run_bot
+
+    bot, dispatcher, subscriptions, sleep = (AsyncMock() for _ in range(4))
+    bot.get_webhook_info.return_value = SimpleNamespace(url="private-marker" if webhook else "")
+    bot.get_me.side_effect = TelegramUnauthorizedError(method=GetMe(), message="private-marker")
+    asyncio.run(run_bot(bot, dispatcher, subscriptions, sleep=sleep))
+    assert bot.get_me.await_count == int(not webhook)
+    bot.delete_webhook.assert_not_awaited()
+    dispatcher.start_polling.assert_not_awaited()
+    subscriptions.run.assert_not_awaited()
+    sleep.assert_not_awaited()
+    assert "private-marker" not in caplog.text
