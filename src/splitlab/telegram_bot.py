@@ -331,6 +331,32 @@ async def respect_polling_limit(make_request, bot, method):
         raise
 
 
+def polling_monitor():
+    """Report transport transitions once per session, including empty long polls."""
+    from aiogram.methods import GetUpdates
+
+    connected = None
+
+    async def monitor(make_request, bot, method):
+        nonlocal connected
+        if not isinstance(method, GetUpdates):
+            return await make_request(bot, method)
+
+        try:
+            result = await respect_polling_limit(make_request, bot, method)
+        except Exception as exc:
+            if connected is not False:
+                print(f"Telegram getUpdates failed ({type(exc).__name__})", flush=True)
+                connected = False
+            raise
+        if connected is not True:
+            print("Telegram getUpdates ready" if connected is None else "Telegram getUpdates recovered", flush=True)
+            connected = True
+        return result
+
+    return monitor
+
+
 def create_bot(*, require_webapp=False, subscriptions=None):
     load_dotenv(".env", override=False, interpolate=False)
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -352,7 +378,7 @@ def create_bot(*, require_webapp=False, subscriptions=None):
         bot = Bot(token=token)
     except TokenValidationError:
         raise SystemExit("Invalid TELEGRAM_BOT_TOKEN") from None
-    bot.session.middleware(respect_polling_limit)
+    bot.session.middleware(polling_monitor())
     return bot, build_dispatcher(url, subscriptions)
 
 

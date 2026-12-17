@@ -328,3 +328,75 @@ def test_get_updates_honours_flood_control(monkeypatch):
         sleep.assert_awaited_once_with(5)
 
     asyncio.run(scenario())
+
+
+def test_polling_transitions_per_session(capsys):
+    pytest.importorskip("aiogram")
+    from aiogram.methods import GetMe, GetUpdates
+
+    from splitlab.telegram_bot import polling_monitor
+
+    async def scenario():
+        monitor = polling_monitor()
+        poll = GetUpdates()
+        request = AsyncMock(return_value=[])
+        await monitor(request, None, GetMe())
+        assert not capsys.readouterr().out
+        for _ in range(50):
+            assert await monitor(request, None, poll) == []
+        assert capsys.readouterr().out.splitlines() == ["Telegram getUpdates ready"]
+
+        request.side_effect = TimeoutError("private-marker")
+        for _ in range(10):
+            with pytest.raises(TimeoutError):
+                await monitor(request, None, poll)
+        assert capsys.readouterr().out.splitlines() == ["Telegram getUpdates failed (TimeoutError)"]
+
+        request.side_effect = None
+        request.return_value = ["private-marker"]
+        assert await monitor(request, None, poll) is request.return_value
+        await polling_monitor()(request, None, poll)
+        assert capsys.readouterr().out.splitlines() == [
+            "Telegram getUpdates recovered", "Telegram getUpdates ready",
+        ]
+        request.side_effect = asyncio.CancelledError()
+        with pytest.raises(asyncio.CancelledError):
+            await monitor(request, None, poll)
+        assert not capsys.readouterr().out
+
+    asyncio.run(scenario())
+
+
+def test_railway_app_button_from_public_domain(monkeypatch, tmp_path):
+    pytest.importorskip("aiogram")
+    from pathlib import Path
+    from runpy import run_path
+
+    from aiogram.types import Message, Update
+
+    configure = run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "railway_start.py"))["configure"]
+    monkeypatch.chdir(tmp_path)
+    env = {
+        "RAILWAY_VOLUME_MOUNT_PATH": "/data",
+        "RAILWAY_PUBLIC_DOMAIN": "example.up.railway.app",
+        "TELEGRAM_BOT_TOKEN": "123456:offline_fixture",
+    }
+    assert "--telegram" in configure(env)
+    for name in ("TELEGRAM_WEBAPP_URL", "TELEGRAM_BOT_TOKEN"):
+        monkeypatch.setenv(name, env[name])
+    answer = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+
+    async def scenario():
+        bot, dispatcher = create_bot(require_webapp=True)
+        async with bot:
+            update = Update.model_validate({"update_id": 1, "message": {
+                "message_id": 2, "date": 1700000000, "text": "/app",
+                "chat": {"id": 3, "type": "private"},
+            }})
+            await dispatcher.feed_update(bot, update)
+
+    asyncio.run(scenario())
+    answer.assert_awaited_once()
+    button = answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.web_app.url == "https://example.up.railway.app/?source=telegram"
