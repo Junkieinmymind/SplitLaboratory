@@ -7,7 +7,9 @@ No network access, credentials or live Telegram/GigaChat calls are involved.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -15,6 +17,7 @@ import pytest
 from tortoise import Tortoise
 
 from splitlab.bnpl import create_order_from_approved_application
+from splitlab.config import Settings
 from splitlab.db import build_tortoise_config
 from splitlab.models import Installment, Product, Reminder, UnderwritingApplication, User
 from splitlab.reminders import (
@@ -24,6 +27,7 @@ from splitlab.reminders import (
     TEXT_MODE_TEMPLATE,
     InstallmentFacts,
     ReminderPersistenceError,
+    build_telegram_payload,
     build_template_text,
     format_amount_minor,
     generate_reminder,
@@ -499,3 +503,45 @@ def test_incomplete_or_rearranged_reminder_facts_fall_back(reply):
                                channel="inapp", completion=lambda _: reply)
     assert result.text_mode == TEXT_MODE_FALLBACK
     assert result.reminder.message_text == _template()
+
+
+def test_window_configuration(monkeypatch):
+    key = "REMINDER_UPCOMING_WINDOW_DAYS"
+    monkeypatch.delenv(key, raising=False)
+    assert Settings.from_env().reminder_upcoming_window_days == 2
+    monkeypatch.setenv(key, "5")
+    assert Settings.from_env().reminder_upcoming_window_days == 5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "", "2.5", "true", "1_0", " 3"])
+def test_invalid_window_configuration(monkeypatch, value):
+    monkeypatch.setenv("REMINDER_UPCOMING_WINDOW_DAYS", value)
+    with pytest.raises(ValueError, match="REMINDER_UPCOMING_WINDOW_DAYS"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("identifier", [None, "r-1"])
+def test_telegram_payload_is_an_explicit_allowlist(identifier):
+    draft = _plan(channel="telegram").reminder
+    assert draft is not None
+    draft = replace(draft, scheduled_for=NOW.astimezone(timezone(timedelta(hours=5))))
+    payload = build_telegram_payload(draft, reminder_id=identifier)
+    expected = {
+        "installment_id": "inst-1",
+        "kind": "upcoming",
+        "channel": "telegram",
+        "scheduled_for": NOW.isoformat(),
+        "message_text": draft.message_text,
+        "template_id": draft.template_id,
+    }
+    if identifier is not None:
+        expected["reminder_id"] = identifier
+    assert json.loads(json.dumps(payload)) == expected
+    assert draft.user_id not in json.dumps(payload)
+
+
+def test_telegram_payload_rejects_inapp():
+    draft = _plan().reminder
+    assert draft is not None
+    with pytest.raises(ValueError, match="telegram"):
+        build_telegram_payload(draft)

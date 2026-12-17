@@ -6,6 +6,7 @@ from uuid import uuid4
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
+from splitlab.config import settings
 from splitlab.models import Installment, Reminder
 from splitlab.reminders import InstallmentFacts, plan_reminder
 
@@ -22,14 +23,25 @@ async def close_alerts(installment_id, connection, *, kind=None):
     await query.using_db(connection).update(status="cancelled", updated_at=datetime.now(UTC))
 
 
-async def sync_schedule(user_id: str, connection, *, now=None):
+async def sync_schedule(
+    user_id: str, connection, *, now=None, upcoming_window_days: int | None = None
+):
     """Run inside the transaction that changes the schedule."""
     moment = now or await business_now(user_id, connection)
+    window = (
+        settings.reminder_upcoming_window_days
+        if upcoming_window_days is None else upcoming_window_days
+    )
+    if type(window) is not int or window <= 0:
+        raise ValueError("upcoming_window_days must be a positive integer")
+    # Keep even very large positive windows within the supported calendar.
+    remaining = (datetime.max.date() - moment.date()).days
+    cutoff = moment.date() + timedelta(days=min(window, remaining))
     await Reminder.filter(
         user_id=user_id, status="pending", installment__plan__order__status="cancelled"
     ).using_db(connection).update(status="cancelled", updated_at=datetime.now(UTC))
     due = await Installment.filter(
-        Q(status="overdue") | Q(status="pending", due_date__lte=moment.date() + timedelta(days=2)),
+        Q(status="overdue") | Q(status="pending", due_date__lte=cutoff),
         plan__user_id=user_id, plan__order__status="active",
     ).using_db(connection)
     if not due:
@@ -45,7 +57,7 @@ async def sync_schedule(user_id: str, connection, *, now=None):
             await close_alerts(item.installment_id, connection, kind="upcoming")
         draft = plan_reminder(
             InstallmentFacts(item.installment_id, user_id, item.due_date, item.amount_minor, item.status),
-            now=moment, upcoming_window_days=2, channel="inapp",
+            now=moment, upcoming_window_days=window, channel="inapp",
         ).reminder
         if draft and (item.installment_id, draft.kind) not in existing:
             await Reminder.create(
