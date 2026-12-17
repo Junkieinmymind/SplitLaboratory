@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -126,6 +127,8 @@ def create_app(
                 exc.status_code, "REQUEST_ERROR"
             ),
         )
+        if code in {"TELEGRAM_INVALID", "TELEGRAM_NOT_LINKED", "TELEGRAM_CONFLICT"}:
+            logging.getLogger(__name__).warning("Telegram launch rejected (%s)", code)
         message_by_code = {
             "UNAUTHORIZED": "Требуется действующая авторизация.",
             "FORBIDDEN": "Недостаточно прав для выполнения операции.",

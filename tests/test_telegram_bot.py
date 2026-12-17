@@ -307,3 +307,24 @@ def test_private_explanation_rechecks_item_and_preserves_steps(monkeypatch):
     assert "GigaChat" in answer.await_args.args[0]
     assert answer.await_count == 2 and ack.await_count == 3
     edit.assert_not_awaited()
+
+
+def test_get_updates_honours_flood_control(monkeypatch):
+    pytest.importorskip("aiogram")
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import GetMe, GetUpdates
+
+    from splitlab.telegram_bot import respect_polling_limit
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    async def scenario():
+        for method in (GetMe(), GetUpdates()):
+            request = AsyncMock(side_effect=TelegramRetryAfter(method=method, message="test", retry_after=5))
+            with pytest.raises(TelegramRetryAfter):
+                await respect_polling_limit(request, object(), method)
+            request.assert_awaited_once()
+        sleep.assert_awaited_once_with(5)
+
+    asyncio.run(scenario())

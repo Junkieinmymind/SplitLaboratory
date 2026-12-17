@@ -145,6 +145,13 @@ SCENARIO = """
     }
   }
   window.fetch = beforeStress;
+  selectProduct({product_id:'books',name:'Книги',price:'12.00'});
+  window.fetch = async () => ({ok:true,json:async () => ({
+    items:[{product_id:'books',name:'Книги',price:'12.01',is_active:true}], total:1
+  })});
+  await loadProducts();
+  check(!byId('selected-product-id').value && byId('application-message').textContent.includes('Цена'), 'stale price');
+  window.fetch = beforeStress;
   const previousFetch = window.fetch;
   const amountInput = byId('topup-form').elements.namedItem('amount');
   let available = '19.99';

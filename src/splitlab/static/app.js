@@ -144,6 +144,7 @@ function clearSession() {
   for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
+  delete byId("selected-product-id").dataset.price;
   byId("selected-product").textContent = "Сначала выбери товар в каталоге выше.";
   catalog = [];
 }
@@ -264,6 +265,7 @@ function selectProduct(product) {
   launchTarget = null;
   showMessage("catalog-message", "");
   byId("selected-product-id").value = product.product_id;
+  byId("selected-product-id").dataset.price = product.price;
   byId("selected-product").textContent = product.name + " · " + rubles(product.price);
   byId("application").scrollIntoView({ block: "start" });
   showMessage("application-message", "Товар выбран. Заполни профиль и отправь заявку.");
@@ -577,6 +579,16 @@ function pagedList(id, label, endpoint, size, render) {
 
 const loadProducts = pagedList("products", "Каталог", "/products", 100, (result) => {
   catalog = result.items || [];
+  const selected = byId("selected-product-id");
+  const current = catalog.find(product => product.product_id === selected.value);
+  const complete = result.total <= catalog.length;
+  if (selected.value && ((current && (current.is_active === false || current.price !== selected.dataset.price))
+      || (!current && complete))) {
+    selected.value = "";
+    delete selected.dataset.price;
+    byId("selected-product").textContent = "Выбери товар заново";
+    showMessage("application-message", "Цена или доступность товара изменилась. Сверь каталог.", "error");
+  }
   renderProducts();
 });
 const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (result) => {

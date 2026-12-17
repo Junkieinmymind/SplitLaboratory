@@ -318,6 +318,19 @@ def build_dispatcher(url=None, subscriptions=None):
     return dispatcher
 
 
+async def respect_polling_limit(make_request, bot, method):
+    """Wait for Telegram's cooldown before the dispatcher retries getUpdates."""
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import GetUpdates
+
+    try:
+        return await make_request(bot, method)
+    except TelegramRetryAfter as exc:
+        if isinstance(method, GetUpdates):
+            await asyncio.sleep(exc.retry_after)
+        raise
+
+
 def create_bot(*, require_webapp=False, subscriptions=None):
     load_dotenv(".env", override=False, interpolate=False)
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -339,6 +352,7 @@ def create_bot(*, require_webapp=False, subscriptions=None):
         bot = Bot(token=token)
     except TokenValidationError:
         raise SystemExit("Invalid TELEGRAM_BOT_TOKEN") from None
+    bot.session.middleware(respect_polling_limit)
     return bot, build_dispatcher(url, subscriptions)
 
 
