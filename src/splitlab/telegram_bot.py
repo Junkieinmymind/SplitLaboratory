@@ -194,13 +194,13 @@ def build_dispatcher(url=None, subscriptions=None):
                 "/demo — расчёт лимита · /help — все команды"
             )
             if subscriptions is not None:
-                text += "\n/summary — мои взносы после привязки\n/reminders — напоминания и подписка"
+                text += "\n/advice — что делать дальше\n/summary — мои взносы после привязки\n/reminders — напоминания и подписка"
             await message.answer(text, reply_markup=launch_button(url))
             return
         if private:
             text += "\n/catalog — товары и тренировка\n/payments — открыть график платежей"
         if private and subscriptions is not None:
-            text += "\n/summary — мои взносы и остаток"
+            text += "\n/advice — что делать дальше\n/summary — мои взносы и остаток"
             text += "\n/reminders — ближайшие взносы и статус уведомлений"
             text += "\n/notify — включить напоминания после привязки\n/stop — отключить"
         if url and private:
@@ -252,6 +252,7 @@ def build_dispatcher(url=None, subscriptions=None):
         )
 
     async def summary(message, bot, command):
+        from splitlab.telegram_advice import next_step
         from splitlab.telegram_delivery import pending_preview
         from splitlab.telegram_shop import payment_link
 
@@ -260,9 +261,12 @@ def build_dispatcher(url=None, subscriptions=None):
         if subscriptions is None:
             await message.answer("Для личной сводки нужен совместный запуск сервера и бота. Пример доступен в /tour.")
             return
+        advice = command.command == "advice"
         preview = command.command == "reminders"
         try:
-            if preview:
+            if advice:
+                data = await linked_snapshot(bot.token, message.chat.id, next_step)
+            elif preview:
                 data = await linked_snapshot(bot.token, message.chat.id, pending_preview)
             else:
                 data = await linked_summary(bot.token, message.chat.id)
@@ -275,12 +279,17 @@ def build_dispatcher(url=None, subscriptions=None):
                 reply_markup=launch_button(url) if url else None,
             )
             return
-        if preview:
+        if advice:
+            _, (step, show_payments) = data
+            text = "SplitLab · учебная подсказка\n" + step
+        elif preview:
+            show_payments = True
             link, (rows, shortage) = data
             text = reminder_text(rows, subscriptions.is_subscribed(message.chat.id, link), shortage)
         else:
             text = summary_text(data)
-        keyboard = payment_link if preview or data["total"] else launch_button
+            show_payments = bool(data["total"])
+        keyboard = payment_link if show_payments else launch_button
         await message.answer(text, protect_content=True, reply_markup=keyboard(url) if url else None)
 
     async def notifications(message, bot, command):
@@ -301,7 +310,7 @@ def build_dispatcher(url=None, subscriptions=None):
 
     dispatcher.message.register(tour, Command("tour", "reset", "next", "progress"), F.chat.type == "private")
     dispatcher.message.register(project, Command("project"))
-    dispatcher.message.register(summary, Command("summary", "reminders"), F.chat.type == "private")
+    dispatcher.message.register(summary, Command("summary", "reminders", "advice"), F.chat.type == "private")
     dispatcher.message.register(notifications, Command("notify", "stop"), F.chat.type == "private")
     dispatcher.message.register(guide, Command("start", "help", "app"))
     dispatcher.message.register(demo, Command("demo"))

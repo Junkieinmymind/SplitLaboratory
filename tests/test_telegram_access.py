@@ -337,3 +337,93 @@ def test_reminder_coverage_is_limited_to_complete_lists():
     assert "Оплата вручную" in reminder_text(rows, True, 0)
     assert "кошельке" not in reminder_text(rows * 6, True, 0)
     assert "кошельке" not in reminder_text([], False, None)
+
+
+def test_advice_tracks_profile_payments_and_overdue(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    pytest.importorskip("aiogram")
+    from splitlab import timeline
+    from splitlab.telegram_advice import next_step
+    from splitlab.telegram_bot import linked_snapshot
+
+    now = datetime(2032, 2, 29, 12, tzinfo=UTC)
+
+    async def fixed_time(user_id, connection=None):
+        return now
+
+    monkeypatch.setattr(timeline, "business_now", fixed_time)
+    monkeypatch.setattr(api, "settings", replace(api.settings, telegram_bot_token=TOKEN))
+    with TestClient(api.create_app(tmp_path / "advice.sqlite3", auth_secret_key="a"*48)) as c:
+        account = {"username": "demo_advice", "password": "synthetic password"}
+        assert c.post("/api/v1/auth/register", json=account).status_code == 201
+        token = c.post("/api/v1/auth/login", json=account).json()["access_token"]
+        h = {"Authorization": f"Bearer {token}"}
+        pair = "/api/v1/users/me/telegram"
+        assert c.post(pair, headers=h, json=signed("advice")).status_code == 200
+
+        @c.app.get("/test-advice/{chat_id}")
+        async def advice(chat_id: int):
+            snapshot = await linked_snapshot(TOKEN, chat_id, next_step)
+            return snapshot[1] if snapshot else None
+
+        def read():
+            return c.get("/test-advice/123").json()
+
+        assert "без сохранения" in read()[0]
+        assert c.get("/test-advice/456").json() is None
+        path = "/api/v1/underwriting/applications"
+        profile = {"income": "90000.00", "monthly_expenses": "35000.00", "existing_obligations": "10000.00"}
+        body = {"profile": profile, "product_id": "monitor", "profile_storage_consent": True}
+        assert c.post(path, headers=h, json=body).status_code == 201
+        text, payments = read()
+        assert not payments and "10100.00" in text and "90000" not in text
+        assert text.index("4200.00") < text.index("5500.00") and "1050.00" in text
+        assert "18000" not in text and "8000" not in text
+        assert c.get("/api/v1/users/me/summary", headers=h).json()["total"] == 0
+        order = {"product_id": "headphones", "first_due_date": now.date().isoformat()}
+        assert c.post(path, headers=h, json=order).status_code == 201
+        text, payments = read()
+        assert payments and "29.02.2032" in text and "Не хватает 2000.00" in text
+        assert c.post("/api/v1/wallets/me/topup", headers=h,
+                      json={"amount": "2000.00", "idempotency_key": "advice"}).status_code == 201
+        assert "средств хватает" in read()[0]
+        now += timedelta(days=1)
+        text, payments = read()
+        assert payments and "просрочка" in text and "Варианты" not in text
+        assert c.delete(pair, headers=h).status_code == 200
+        assert read() is None
+
+
+def test_private_advice_command(monkeypatch):
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import Message, Update
+
+    from splitlab import telegram_bot
+
+    answer = AsyncMock()
+    lookup = AsyncMock(side_effect=[None, (object(), ("Проверь график", True)), (object(), ("Каталог", False))])
+    monkeypatch.setattr(telegram_bot, "linked_snapshot", lookup)
+    monkeypatch.setattr(Message, "answer", answer)
+    url = "https://demo.example.org/?source=telegram"
+    subscriptions = Subscriptions()
+
+    async def dispatch():
+        dispatcher = telegram_bot.build_dispatcher(url, subscriptions)
+        async with aiogram.Bot(TOKEN) as bot:
+            for i, kind in enumerate(["group", "private", "private", "private"]):
+                update = Update.model_validate({"update_id": i, "message": {
+                    "message_id": i + 1, "date": 1700000000, "text": "/advice 999",
+                    "chat": {"id": 123, "type": kind},
+                    "from": {"id": 123, "is_bot": False, "first_name": "Demo"},
+                }})
+                await dispatcher.feed_update(bot, update)
+
+    asyncio.run(dispatch())
+    missing, payments, catalog = answer.await_args_list
+    assert "Привязать Telegram" in missing.args[0] and "/advice" in missing.args[0]
+    assert lookup.await_count == 3 and all(c.args[:2] == (TOKEN, 123) for c in lookup.await_args_list)
+    assert payments.kwargs["protect_content"] and catalog.kwargs["protect_content"]
+    assert payments.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url == url + "&section=payments"
+    assert catalog.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url == url
+    assert not subscriptions.chats
