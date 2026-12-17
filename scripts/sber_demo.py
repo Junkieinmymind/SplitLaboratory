@@ -120,7 +120,7 @@ def replay(client, clock):
     return steps
 
 
-def run_demo():
+def run_demo(database):
     from splitlab import timeline
     from splitlab.api import create_app
 
@@ -129,8 +129,8 @@ def run_demo():
     async def business_now(user_id, connection=None):
         return clock.get(user_id, START)
 
-    with TemporaryDirectory() as folder, patch.object(timeline, "business_now", business_now):
-        app = create_app(Path(folder) / "demo.sqlite3", auth_secret_key=secrets.token_hex(32))
+    with patch.object(timeline, "business_now", business_now):
+        app = create_app(database, auth_secret_key=secrets.token_hex(32))
         with TestClient(app) as client:
             return replay(client, clock)
 
@@ -156,9 +156,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, help="Write a new standalone walkthrough")
     args = parser.parse_args()
-    with patch.dict(os.environ, {"GIGACHAT_CREDENTIALS": "", "TELEGRAM_BOT_TOKEN": "",
-                                 "SPLITLAB_ENV": "development", "WALLET_MAX_TOPUP_MINOR": "10000000"}):
-        steps = run_demo()
+    with TemporaryDirectory() as folder:
+        database = Path(folder) / "demo.sqlite3"
+        # Importing splitlab.api also constructs its default application.
+        # Point both instances at the temporary directory before importing it.
+        env = {
+            "SPLITLAB_DB_PATH": str(database), "SPLITLAB_ENV": "development",
+            "GIGACHAT_CREDENTIALS": "", "TELEGRAM_BOT_TOKEN": "",
+            "AUTH_TOKEN_TTL_MINUTES": "60", "WALLET_MAX_TOPUP_MINOR": "10000000",
+        }
+        with patch.dict(os.environ, env):
+            steps = run_demo(database)
     print("SplitLab · учебная симуляция · синтетические данные")
     for date, title, value, detail in steps:
         print(f"\n{date}  {title} — {value}\n{detail}")
