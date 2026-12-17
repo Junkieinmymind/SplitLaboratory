@@ -89,9 +89,8 @@ async def demo(message):
     )
 
 
-async def linked_summary(token, chat_id):
+async def linked_snapshot(token, chat_id, read):
     from splitlab.models import TelegramLink
-    from splitlab.payment_summary import payment_totals
     from splitlab.telegram_access import fingerprint
     from splitlab.timeline import refresh_schedule
 
@@ -100,11 +99,44 @@ async def linked_summary(token, chat_id):
     if not link:
         return None
     await refresh_schedule(link.user_id)
-    stats = await payment_totals(link.user_id)
+    result = await read(link.user_id)
     # The account may have been unlinked or replaced while reading the schedule.
     if await TelegramLink.filter(**filters, user_id=link.user_id, created_at=link.created_at).exists():
-        return stats
+        return link, result
     return None
+
+
+async def linked_summary(token, chat_id):
+    from splitlab.payment_summary import payment_totals
+
+    snapshot = await linked_snapshot(token, chat_id, payment_totals)
+    return snapshot[1] if snapshot else None
+
+
+def reminder_text(rows, enabled, shortage):
+    from splitlab.money import format_money
+
+    lines = ["Учебные платежи · просрочки и ближайшие 2 дня"]
+    if not rows:
+        lines.append("Сейчас напоминаний нет. Весь график — /payments.")
+    for day, amount, kind in rows[:5]:
+        label = "Просрочено" if kind == "overdue" else "К оплате"
+        lines.append(f"{label} · {day:%d.%m.%Y} · {format_money(amount)} ₽")
+    if len(rows) > 5:
+        lines.append("Показаны первые 5 взносов. Остальные — /payments.")
+    elif rows and shortage is not None:
+        if shortage:
+            lines.append(f"На эти взносы в учебном кошельке не хватает {format_money(shortage)} ₽.")
+        else:
+            lines.append("В учебном кошельке хватает средств на эти взносы. Оплата вручную.")
+    lines.append("Уведомления включены до перезапуска. Отключить — /stop." if enabled
+                 else "Уведомления выключены. Включить — /notify.")
+    return "\n".join(lines)
+
+
+def own_chat(message):
+    return bool(message.from_user and message.from_user.id == message.chat.id
+                and not getattr(message, "business_connection_id", None))
 
 
 def summary_text(stats):
@@ -162,13 +194,14 @@ def build_dispatcher(url=None, subscriptions=None):
                 "/demo — расчёт лимита · /help — все команды"
             )
             if subscriptions is not None:
-                text += "\n/summary — мои взносы после привязки"
+                text += "\n/summary — мои взносы после привязки\n/reminders — напоминания и подписка"
             await message.answer(text, reply_markup=launch_button(url))
             return
         if private:
             text += "\n/catalog — товары и тренировка\n/payments — открыть график платежей"
         if private and subscriptions is not None:
             text += "\n/summary — мои взносы и остаток"
+            text += "\n/reminders — ближайшие взносы и статус уведомлений"
             text += "\n/notify — включить напоминания после привязки\n/stop — отключить"
         if url and private:
             text += "\n\nНажми «Открыть SplitLab» и войди или создай учебный аккаунт."
@@ -218,38 +251,48 @@ def build_dispatcher(url=None, subscriptions=None):
             "https://github.com/Junkieinmymind/SplitLaboratory/actions"
         )
 
-    async def summary(message, bot):
+    async def summary(message, bot, command):
+        from splitlab.telegram_delivery import pending_preview
         from splitlab.telegram_shop import payment_link
 
-        if not message.from_user or message.from_user.id != message.chat.id or getattr(message, "business_connection_id", None):
+        if not own_chat(message):
             return
         if subscriptions is None:
             await message.answer("Для личной сводки нужен совместный запуск сервера и бота. Пример доступен в /tour.")
             return
+        preview = command.command == "reminders"
         try:
-            stats = await linked_summary(bot.token, message.chat.id)
+            if preview:
+                data = await linked_snapshot(bot.token, message.chat.id, pending_preview)
+            else:
+                data = await linked_summary(bot.token, message.chat.id)
         except Exception:
-            await message.answer("Не удалось обновить график. Попробуй /summary ещё раз.")
+            await message.answer(f"Не удалось обновить график. Попробуй /{command.command} ещё раз.")
             return
-        if stats is None:
+        if data is None:
             await message.answer(
-                "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /summary.",
+                f"Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /{command.command}.",
                 reply_markup=launch_button(url) if url else None,
             )
             return
-        await message.answer(
-            summary_text(stats), protect_content=True,
-            reply_markup=payment_link(url) if url and stats["total"] else launch_button(url) if url else None,
-        )
+        if preview:
+            link, (rows, shortage) = data
+            text = reminder_text(rows, subscriptions.is_subscribed(message.chat.id, link), shortage)
+        else:
+            text = summary_text(data)
+        keyboard = payment_link if preview or data["total"] else launch_button
+        await message.answer(text, protect_content=True, reply_markup=keyboard(url) if url else None)
 
     async def notifications(message, bot, command):
+        if not own_chat(message):
+            return
         if subscriptions is None:
             await message.answer("Для напоминаний нужен совместный запуск сервера и бота.")
         elif command.command == "stop":
             subscriptions.chats.pop(message.chat.id, None)
             await message.answer("Уведомления отключены.")
         elif await subscriptions.subscribe(bot, message.chat.id):
-            await message.answer("Напоминания включены до перезапуска бота. Отключить — /stop.")
+            await message.answer("Напоминания включены до перезапуска бота. Проверить — /reminders. Отключить — /stop.")
         else:
             await message.answer(
                 "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /notify.",
@@ -258,7 +301,7 @@ def build_dispatcher(url=None, subscriptions=None):
 
     dispatcher.message.register(tour, Command("tour", "reset", "next", "progress"), F.chat.type == "private")
     dispatcher.message.register(project, Command("project"))
-    dispatcher.message.register(summary, Command("summary"), F.chat.type == "private")
+    dispatcher.message.register(summary, Command("summary", "reminders"), F.chat.type == "private")
     dispatcher.message.register(notifications, Command("notify", "stop"), F.chat.type == "private")
     dispatcher.message.register(guide, Command("start", "help", "app"))
     dispatcher.message.register(demo, Command("demo"))

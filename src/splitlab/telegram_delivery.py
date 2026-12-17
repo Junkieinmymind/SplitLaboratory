@@ -3,11 +3,34 @@
 import asyncio
 import logging
 
+from tortoise.transactions import in_transaction
+
+from splitlab.bnpl import get_wallet
 from splitlab.models import Reminder, TelegramLink
 from splitlab.telegram_access import fingerprint
 from splitlab.timeline import refresh_schedule
 
 logger = logging.getLogger(__name__)
+
+
+async def pending_preview(owner):
+    """Read both amounts in one snapshot. Never infer affordability from a partial list."""
+    async with in_transaction():
+        rows = await _pending_rows(owner)
+        if not rows or len(rows) > 5:
+            return rows, None
+        balance = (await get_wallet(owner))["balance_minor"]
+        return rows, max(0, sum(amount for _, amount, _ in rows) - balance)
+
+
+async def _pending_rows(owner):
+    # One extra row signals that the Mini App has more payments to show.
+    return await Reminder.filter(
+        user_id=owner, status="pending", channel="inapp", installment__plan__user_id=owner,
+        installment__plan__order__status="active", installment__status__in=["pending", "overdue"],
+    ).order_by("installment__due_date", "reminder_id").limit(6).values_list(
+        "installment__due_date", "installment__amount_minor", "kind"
+    )
 
 
 class Subscriptions:
@@ -16,13 +39,16 @@ class Subscriptions:
         self.chats = {}
         self.webapp_url = None
 
+    def is_subscribed(self, chat_id, link):
+        current = self.chats.get(chat_id)
+        return current is not None and current[:2] == (link.user_id, link.created_at)
+
     async def subscribe(self, bot, chat_id):
         identity = fingerprint(bot.token, chat_id)
         link = await TelegramLink.filter(identity=identity, user__is_active=True, user__role="user").first()
         if not link:
             return False
-        previous = self.chats.get(chat_id)
-        if previous is None or previous[:2] != (link.user_id, link.created_at):
+        if not self.is_subscribed(chat_id, link):
             self.chats[chat_id] = (link.user_id, link.created_at, set())
         return True
 
@@ -55,7 +81,7 @@ class Subscriptions:
                         # /stop or unlink may have arrived while awaiting database reads.
                         if not await still_subscribed():
                             break
-                        options = {}
+                        options = dict(protect_content=True)
                         if self.webapp_url:
                             from splitlab.telegram_shop import payment_link
 

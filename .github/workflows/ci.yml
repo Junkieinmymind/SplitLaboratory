@@ -85,7 +85,8 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.telegram.yml config --quiet
-          docker build --tag splitlab:test .
+          # Use Docker Official Images on ECR Public on shared runners.
+          docker build --build-arg PYTHON_REGISTRY=public.ecr.aws/docker/library --tag splitlab:test .
           docker run --rm -i --network none splitlab:test python - <<'PY'
           from gigachat import GigaChat
           from splitlab.explanations import explain_async
