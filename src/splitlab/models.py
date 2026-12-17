@@ -38,6 +38,21 @@ class User(Model):
         ]
 
 
+class PersonalClock(Model):
+    """One explicitly advanced UTC calendar date per account."""
+
+    clock_id = fields.CharField(max_length=36, primary_key=True)
+    user = fields.OneToOneField(
+        "models.User", related_name="personal_clock", on_delete=fields.RESTRICT
+    )
+    today = fields.DateField()
+    version = fields.IntField(default=1)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "personal_clocks_v1"
+
+
 class DemoProfile(Model):
     """Synthetic affordability profile; persisted only after explicit consent."""
 
