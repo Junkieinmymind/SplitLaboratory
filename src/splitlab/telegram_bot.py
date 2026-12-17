@@ -113,7 +113,7 @@ async def linked_summary(token, chat_id):
     return snapshot[1] if snapshot else None
 
 
-def reminder_text(rows, enabled):
+def reminder_text(rows, enabled, shortage):
     from splitlab.money import format_money
 
     lines = ["Учебные платежи · просрочки и ближайшие 2 дня"]
@@ -124,6 +124,11 @@ def reminder_text(rows, enabled):
         lines.append(f"{label} · {day:%d.%m.%Y} · {format_money(amount)} ₽")
     if len(rows) > 5:
         lines.append("Показаны первые 5 взносов. Остальные — /payments.")
+    elif rows and shortage is not None:
+        if shortage:
+            lines.append(f"На эти взносы в учебном кошельке не хватает {format_money(shortage)} ₽.")
+        else:
+            lines.append("В учебном кошельке хватает средств на эти взносы. Оплата вручную.")
     lines.append("Уведомления включены до перезапуска. Отключить — /stop." if enabled
                  else "Уведомления выключены. Включить — /notify.")
     return "\n".join(lines)
@@ -271,8 +276,8 @@ def build_dispatcher(url=None, subscriptions=None):
             )
             return
         if preview:
-            link, rows = data
-            text = reminder_text(rows, subscriptions.is_subscribed(message.chat.id, link))
+            link, (rows, shortage) = data
+            text = reminder_text(rows, subscriptions.is_subscribed(message.chat.id, link), shortage)
         else:
             text = summary_text(data)
         keyboard = payment_link if preview or data["total"] else launch_button

@@ -76,10 +76,11 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
 
         @c.app.get("/test-preview")
         async def preview():
-            link, rows = await linked_snapshot(TOKEN, 123, pending_preview)
-            return {"enabled": subscribers.is_subscribed(123, link), "rows": rows}
+            link, (rows, shortage) = await linked_snapshot(TOKEN, 123, pending_preview)
+            return {"enabled": subscribers.is_subscribed(123, link), "rows": rows, "shortage": shortage}
 
         before = c.get("/test-preview").json()
+        assert before["shortage"] == 200000
         assert not before["enabled"] and len(before["rows"]) == 1
         assert before["rows"][0][1:] == [200000, "upcoming"]
         assert not subscribers.chats
@@ -99,8 +100,9 @@ def test_paired_telegram_login_and_session_notifications(tmp_path, monkeypatch):
         part = result.json()["order"]["payment_plan"]["installments"][0]["installment_id"]
         assert c.post("/api/v1/wallets/me/topup", headers=h,
                       json={"amount": "2000.00", "idempotency_key": "preview"}).status_code == 201
+        assert c.get("/test-preview").json()["shortage"] == 0
         assert c.post(f"/api/v1/installments/{part}/pay", headers=h | {"Idempotency-Key": part}).status_code == 200
-        assert c.get("/test-preview").json() == {"enabled": True, "rows": []}
+        assert c.get("/test-preview").json() == {"enabled": True, "rows": [], "shortage": None}
         keyboard = bot.send_message.await_args.kwargs["reply_markup"]
         assert keyboard.inline_keyboard[0][0].web_app.url == subscribers.webapp_url + "&section=payments"
         assert c.delete(pair, headers=h).status_code == 200
@@ -286,7 +288,7 @@ def test_reminders_private_status_and_stop(monkeypatch):
 
     link = SimpleNamespace(user_id="owner", created_at="new")
     rows = [(date(2032, 3, 1), 12345, "overdue")] + [(date(2032, 3, 2), 500, "upcoming")] * 5
-    lookup = AsyncMock(side_effect=[(link, rows), (link, []), None, RuntimeError("internal detail")])
+    lookup = AsyncMock(side_effect=[(link, (rows, None)), (link, ([], None)), None, RuntimeError("internal detail")])
     answer = AsyncMock()
     monkeypatch.setattr(telegram_bot, "linked_snapshot", lookup)
     monkeypatch.setattr(Message, "answer", answer)
@@ -323,3 +325,15 @@ def test_reminders_private_status_and_stop(monkeypatch):
     assert "напоминаний нет" in empty.args[0] and "/notify" in empty.args[0]
     assert "Привязать Telegram" in missing.args[0] and "/reminders" in missing.args[0]
     assert "internal detail" not in failed.args[0] and "/reminders" in failed.args[0]
+
+
+def test_reminder_coverage_is_limited_to_complete_lists():
+    from datetime import date
+
+    from splitlab.telegram_bot import reminder_text
+
+    rows = [(date(2032, 1, 1), 100, "upcoming")]
+    assert "не хватает 0.01 ₽" in reminder_text(rows, False, 1)
+    assert "Оплата вручную" in reminder_text(rows, True, 0)
+    assert "кошельке" not in reminder_text(rows * 6, True, 0)
+    assert "кошельке" not in reminder_text([], False, None)

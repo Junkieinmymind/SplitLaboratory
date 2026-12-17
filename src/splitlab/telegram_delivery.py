@@ -3,6 +3,9 @@
 import asyncio
 import logging
 
+from tortoise.transactions import in_transaction
+
+from splitlab.bnpl import get_wallet
 from splitlab.models import Reminder, TelegramLink
 from splitlab.telegram_access import fingerprint
 from splitlab.timeline import refresh_schedule
@@ -11,6 +14,16 @@ logger = logging.getLogger(__name__)
 
 
 async def pending_preview(owner):
+    """Read both amounts in one snapshot. Never infer affordability from a partial list."""
+    async with in_transaction():
+        rows = await _pending_rows(owner)
+        if not rows or len(rows) > 5:
+            return rows, None
+        balance = (await get_wallet(owner))["balance_minor"]
+        return rows, max(0, sum(amount for _, amount, _ in rows) - balance)
+
+
+async def _pending_rows(owner):
     # One extra row signals that the Mini App has more payments to show.
     return await Reminder.filter(
         user_id=owner, status="pending", channel="inapp", installment__plan__user_id=owner,
