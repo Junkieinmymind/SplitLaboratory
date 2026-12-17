@@ -437,3 +437,99 @@ def test_private_advice_command(monkeypatch):
     assert payments.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url == url + "&section=payments"
     assert catalog.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url == url
     assert not subscriptions.chats
+
+
+@pytest.mark.parametrize("failure", ["blocked", "replaced", "limited", "stopped"])
+def test_delivery_rechecks_after_transport_errors(monkeypatch, caplog, failure):
+    pytest.importorskip("aiogram")
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+    from aiogram.methods import SendMessage
+
+    import splitlab.telegram_delivery as delivery
+
+    async def scenario():
+        clock = Mock(return_value=100)
+        monkeypatch.setattr(delivery, "monotonic", clock)
+        links = Mock()
+        links.filter.return_value.exists = AsyncMock(return_value=True)
+        monkeypatch.setattr(delivery, "TelegramLink", links)
+        monkeypatch.setattr(delivery, "refresh_schedule", AsyncMock())
+        alert = SimpleNamespace(reminder_id="a", message_text="demo")
+
+        def reminders(**filters):
+            if "reminder_id" in filters:
+                return SimpleNamespace(exists=AsyncMock(return_value=True))
+            return AsyncMock(return_value=[alert])()
+
+        monkeypatch.setattr(delivery.Reminder, "filter", reminders)
+        subscriptions = Subscriptions()
+        subscriptions.chats = {123: ("one", "old", set()), 456: ("two", "old", set())}
+        bot = AsyncMock()
+        bot.token = TOKEN
+        method = SendMessage(chat_id=123, text="demo")
+
+        async def send(chat_id, text, **options):
+            if chat_id != 123:
+                return
+            if failure == "replaced":
+                subscriptions.chats[123] = ("new", "new", set())
+            if failure in ("blocked", "replaced"):
+                raise TelegramForbiddenError(method=method, message="private-marker")
+            raise TelegramRetryAfter(method=method, message="private-marker", retry_after=125)
+
+        bot.send_message.side_effect = send
+        await subscriptions.tick(bot)
+        if failure in ("blocked", "replaced"):
+            assert subscriptions.chats[456][2] == {"a"}
+            if failure == "blocked":
+                assert 123 not in subscriptions.chats
+            else:
+                assert subscriptions.chats[123] == ("new", "new", set())
+            return
+
+        assert not subscriptions.chats[123][2]
+        if failure == "stopped":
+            subscriptions.chats.pop(123)
+        bot.send_message.side_effect = None
+        clock.return_value = 224.99
+        await subscriptions.tick(bot)
+        bot.send_message.assert_awaited_once()
+        clock.return_value = 225
+        await subscriptions.tick(bot)
+        await subscriptions.tick(bot)
+        expected = [123, 456] if failure == "stopped" else [123, 123, 456]
+        assert [c.args[0] for c in bot.send_message.await_args_list] == expected
+
+    asyncio.run(scenario())
+    assert "private-marker" not in caplog.text
+
+
+def test_notify_recovers_after_lookup_error(monkeypatch):
+    aiogram = pytest.importorskip("aiogram")
+    from aiogram.types import Message, Update
+
+    from splitlab.telegram_bot import build_dispatcher
+
+    subscriptions = Subscriptions()
+    subscriptions.subscribe = AsyncMock(side_effect=[RuntimeError("private-marker"), False, True])
+    answer = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+
+    async def scenario():
+        dispatcher = build_dispatcher("https://demo.example.org/?source=telegram", subscriptions)
+        async with aiogram.Bot(TOKEN) as bot:
+            for i in range(3):
+                await dispatcher.feed_update(bot, Update.model_validate({"update_id": i, "message": {
+                    "message_id": i + 1, "date": 1700000000, "text": "/notify",
+                    "chat": {"id": 123, "type": "private"},
+                    "from": {"id": 123, "first_name": "Demo", "is_bot": False},
+                }}))
+
+    asyncio.run(scenario())
+    failed, missing, enabled = [c.args[0] for c in answer.await_args_list]
+    assert "private-marker" not in failed and "Повтори /notify" in failed
+    assert "Привязать Telegram" in missing
+    assert "включены" in enabled

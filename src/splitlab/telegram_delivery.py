@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from time import monotonic
 
 from tortoise.transactions import in_transaction
 
@@ -38,6 +39,7 @@ class Subscriptions:
         # A restart is a fresh opt-in. Do not retain raw chat identifiers in SQLite.
         self.chats = {}
         self.webapp_url = None
+        self._retry_at = 0.0
 
     def is_subscribed(self, chat_id, link):
         current = self.chats.get(chat_id)
@@ -53,6 +55,8 @@ class Subscriptions:
         return True
 
     async def tick(self, bot):
+        if monotonic() < self._retry_at:
+            return
         for chat_id, subscription in list(self.chats.items()):
             owner, created, delivered = subscription
             try:
@@ -86,7 +90,19 @@ class Subscriptions:
                             from splitlab.telegram_shop import payment_link
 
                             options["reply_markup"] = payment_link(self.webapp_url)
-                        await bot.send_message(chat_id, item.message_text, **options)
+                        from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+
+                        try:
+                            await bot.send_message(chat_id, item.message_text, **options)
+                        except TelegramForbiddenError:
+                            # A new opt-in may have replaced this subscription during the request.
+                            if self.chats.get(chat_id) is subscription:
+                                self.chats.pop(chat_id, None)
+                            break
+                        except TelegramRetryAfter as exc:
+                            self._retry_at = monotonic() + exc.retry_after
+                            logger.warning("Telegram reminder delivery paused for %s seconds.", exc.retry_after)
+                            return
                         delivered.add(item.reminder_id)
             except Exception:
                 logger.warning("Notification unavailable. Retrying at the next interval.")

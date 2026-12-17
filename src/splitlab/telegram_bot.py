@@ -300,13 +300,19 @@ def build_dispatcher(url=None, subscriptions=None):
         elif command.command == "stop":
             subscriptions.chats.pop(message.chat.id, None)
             await message.answer("Уведомления отключены.")
-        elif await subscriptions.subscribe(bot, message.chat.id):
-            await message.answer("Напоминания включены до перезапуска бота. Проверить — /reminders. Отключить — /stop.")
         else:
-            await message.answer(
-                "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /notify.",
-                reply_markup=launch_button(url) if url else None,
-            )
+            try:
+                enabled = await subscriptions.subscribe(bot, message.chat.id)
+            except Exception:
+                await message.answer("Не удалось проверить подписку. Повтори /notify чуть позже.")
+                return
+            if not enabled:
+                await message.answer(
+                    "Открой SplitLab → Профиль → Привязать Telegram. Затем отправь /notify.",
+                    reply_markup=launch_button(url) if url else None,
+                )
+                return
+            await message.answer("Напоминания включены до перезапуска бота. Проверить — /reminders. Отключить — /stop.")
 
     dispatcher.message.register(tour, Command("tour", "reset", "next", "progress"), F.chat.type == "private")
     dispatcher.message.register(project, Command("project"))
