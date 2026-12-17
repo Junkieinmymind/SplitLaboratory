@@ -17,7 +17,7 @@ def payment_step(stats, balance):
              if stats["overdue"] else "Ближайший срок")
     action = (f"Не хватает {format_money(shortage)} ₽. Пополни учебный кошелёк."
               if shortage > 0 else "На эту дату средств хватает. Оплати взносы вручную.")
-    return f"{intro} — {due:%d.%m.%Y}. За эту дату к оплате {stats['next_total']} ₽.\n{action} /payments"
+    return f"{intro} — {due:%d.%m.%Y}. Сумма взносов на эту дату — {stats['next_total']} ₽.\n{action} /payments"
 
 
 async def next_step(owner):
@@ -56,5 +56,5 @@ async def next_step(owner):
         for product in products:
             first = split_amount_into_four(product.price_minor)[0]
             lines.append(f"• {product.name} — {format_money(product.price_minor)} ₽, первый взнос {format_money(first)} ₽")
-        lines.append("Каждый вариант рассчитан отдельно. Решение будет принято при подаче заявки в Mini App.")
+        lines.append("Варианты рассчитаны по отдельности. Каждая заявка проверяется в Mini App.")
     return "\n".join(lines), False

@@ -375,6 +375,16 @@ def test_advice_tracks_profile_payments_and_overdue(tmp_path, monkeypatch):
         path = "/api/v1/underwriting/applications"
         profile = {"income": "90000.00", "monthly_expenses": "35000.00", "existing_obligations": "10000.00"}
         body = {"profile": profile, "product_id": "monitor", "profile_storage_consent": True}
+        for income, expected in [
+            ("46000.00", "ниже минимума"),
+            ("55000.00", "нет товаров"),
+            ("64000.00", "4200.00"),
+        ]:
+            candidate = body | {"profile": profile | {"income": income}}
+            assert c.post(path, headers=h, json=candidate).status_code == 201
+            text, payments = read()
+            assert not payments and expected in text and "5500.00" not in text
+        assert "1050.00" in text
         assert c.post(path, headers=h, json=body).status_code == 201
         text, payments = read()
         assert not payments and "10100.00" in text and "90000" not in text
