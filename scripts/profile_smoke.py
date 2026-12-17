@@ -21,6 +21,7 @@ SCENARIO = """
   };
   const check = (ok, step) => {if (!ok) throw Error(step)};
   const defaultFetch = window.fetch;
+  check(kopecks('20.01') === 2001 && kopecks('0.01') === 1 && kopecks('1e3') === null, 'minor units');
   let linked = false, fail = true;
   window.confirm = () => true;
   window.fetch = async (url, options) => {
@@ -113,6 +114,34 @@ SCENARIO = """
     return {ok:true, json:async () => ({items,page,page_size:size,total:count})};
   };
   const settle = async () => {for (let i=0;i<32;i++) await Promise.resolve()};
+  const previousFetch = window.fetch;
+  const amountInput = byId('topup-form').elements.namedItem('amount');
+  let available = '19.99';
+  window.fetch = async url => {
+    check(url.endsWith('/wallets/me'), 'no automatic payment');
+    if (!available) throw Error('offline');
+    return {ok:true,json:async () => ({balance:available})};
+  };
+  const fundingCheck = async () => {
+    fundingTarget = {amount:'20.00'};
+    fundPayment.hidden = false;
+    fundPayment.click();
+    await settle();
+  };
+  await fundingCheck();
+  check(amountInput.value==='0.01' && !returnToPayments.hidden, 'one kopeck gap');
+  amountInput.value = '12.34';
+  await fundingCheck();
+  check(amountInput.value==='12.34', 'keep manual topup');
+  amountInput.value = '';
+  available = null;
+  await fundingCheck();
+  check(!fundPayment.hidden && !amountInput.value && !fundPayment.disabled, 'retry after offline');
+  available = '20.00';
+  await fundingCheck();
+  check(fundPayment.hidden && !amountInput.value && byId('payment-message').textContent.includes('уже хватает'), 'balance changed');
+  resetPaymentHelp();
+  window.fetch = previousFetch;
   for (const [id, load, size] of [
     ['installments-list',loadInstallments,100], ['transactions-list',loadTransactions,20]
   ]) {
