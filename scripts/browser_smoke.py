@@ -91,20 +91,25 @@ def test_browser():
     wait("!q('#profile-delete').hidden && q('#user-name').textContent==='Demo'")
     js("""
        q('#profile-use').click();
-       q('#topup-form [name=amount]').value='8000';
-       q('#topup-form button').click();
-    """)
-    wait("q('#transactions-list .data-row') && !q('#topup-form button').disabled")
-    js("""
        if (q('#selected-product-id').value !== 'headphones') throw Error('lost selection');
        q('#application-form button[type=submit]').click();
     """)
     wait("q('#decision-card .explanation') && document.querySelectorAll('#installments-list button').length===4")
+    js("q('#installments-list button').click()")
+    wait("!q('#fund-payment').hidden && q('#payment-message').textContent.includes('Недостаточно')")
+    js("q('#fund-payment').click()")
+    wait("q('#topup-form [name=amount]').value==='2000.00' && !q('#return-to-payments').hidden")
+    assert js("return !q('#transactions-list article') && document.activeElement===q('#topup-form input')")
+    js("q('#topup-form input').value='8000'; q('#topup-form button').click()")
+    wait("q('#transactions-list .data-row') && !q('#topup-form button').disabled")
+    js("q('#return-to-payments').click()")
+    assert js("return document.activeElement===q('#schedule-title') && document.querySelectorAll('#installments-list button').length===4")
     for remaining in [3, 2, 1, 0]:
         js("q('#installments-list button').click()")
         wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
         wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
     wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
+    wait("q('#payment-message').textContent.includes('Платёж обработан')")
     wait("!q('#application-form button[type=submit]').disabled")
     js("""
        [...document.querySelectorAll('.product-card')].find(

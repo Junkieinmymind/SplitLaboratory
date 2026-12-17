@@ -155,6 +155,7 @@
         </div>
         <div class="summary-grid" id="payment-summary" aria-live="polite"></div>
         <p id="wallet-message" class="form-message" role="status" aria-live="polite"></p>
+        <button id="return-to-payments" type="button" class="button button-light" hidden>Вернуться к взносам</button>
       </section>
 
       <details class="surface" id="pilot-panel" hidden>
@@ -203,7 +204,9 @@
             <div id="orders-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем покупки…</p></div>
           </div>
           <div class="surface data-card">
-            <div class="card-heading"><h3>Мои платежи</h3></div>
+            <div class="card-heading"><h3 id="schedule-title" tabindex="-1">Мои платежи</h3></div>
+            <p id="payment-message" role="status" class="form-message" aria-live="polite"></p>
+            <button type="button" id="fund-payment" class="button button-light" hidden>К пополнению</button>
             <div id="installments-list" class="data-list" aria-live="polite"><p class="empty-state">Загружаем платежи…</p></div>
           </div>
           <div class="surface data-card">

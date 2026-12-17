@@ -122,6 +122,7 @@ function clearSession() {
   applicationRetry = null;
   lists.clear();
   topupRetry = null;
+  resetPaymentHelp();
   byId("login-form").reset();
   byId("register-form").reset();
   byId("application-form").reset();
@@ -602,7 +603,7 @@ const loadInstallments = pagedList("installments-list", "Платежи", "/inst
     if (item.status === "pending" || item.status === "overdue") {
       const pay = node("button", "small-action", "Оплатить");
       pay.type = "button";
-      pay.addEventListener("click", () => payInstallment(item.installment_id, pay));
+      pay.addEventListener("click", () => payInstallment(item, pay));
       row.append(pay);
     } else {
       row.append(node("span", "status-text", statusLabel(item.status)));
@@ -665,7 +666,66 @@ async function refreshAfterSuccess(messageId, tasks) {
     showMessage(messageId, "Операция выполнена. Данные обновлены частично. Нажми «Обновить», повторять операцию не нужно.", "success");
   }
 }
-async function payInstallment(installmentId, button) {
+const fundPayment = byId("fund-payment");
+const returnToPayments = byId("return-to-payments");
+let fundingTarget = null;
+
+function resetPaymentHelp() {
+  fundingTarget = null;
+  fundPayment.hidden = returnToPayments.hidden = true;
+  showMessage("payment-message", "");
+}
+
+returnToPayments.addEventListener("click", () => {
+  const title = byId("schedule-title");
+  title.focus({preventScroll:true});
+  title.scrollIntoView({block:"start"});
+  returnToPayments.hidden = true;
+});
+
+function kopecks(value) {
+  if (typeof value !== "string" || !/^\d+\.\d{2}$/.test(value)) return null;
+  const amount = Number(value.replace(".", ""));
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+fundPayment.addEventListener("click", async () => {
+  const target = fundingTarget;
+  if (!target) return;
+  setButtonBusy(fundPayment, true, "Проверяем баланс…");
+  try {
+    const wallet = await request("/wallets/me");
+    if (target !== fundingTarget) return;
+    const balance = kopecks(wallet.balance);
+    const due = kopecks(target.amount);
+    if (balance === null || due === null) throw new Error();
+    const missing = due - balance;
+    byId("wallet-balance").textContent = rubles(wallet.balance);
+    resetPaymentHelp();
+    if (missing <= 0) {
+      showMessage("payment-message", "На этот взнос уже хватает средств. Проверь график перед оплатой.", "success");
+      byId("schedule-title").focus();
+      return;
+    }
+    const form = byId("topup-form");
+    const input = form.elements.namedItem("amount");
+    const amount = (missing / 100).toFixed(2);
+    const fill = !input.value && !input.validity.badInput && missing <= Math.round(Number(input.max) * 100);
+    if (fill) input.value = amount;
+    showMessage("wallet-message", "На выбранный взнос не хватает " + rubles(amount) +
+      (fill ? ". Проверь сумму и подтверди пополнение." : ". Проверь сумму пополнения в форме."));
+    returnToPayments.hidden = false;
+    input.focus({preventScroll:true});
+    form.scrollIntoView({block:"center"});
+  } catch {
+    if (target === fundingTarget) showMessage("payment-message", "Не удалось проверить баланс. Попробуй ещё раз.", "error");
+  } finally { setButtonBusy(fundPayment, false); }
+});
+
+async function payInstallment(item, button) {
+  const installmentId = item.installment_id;
+  const session = accessToken;
+  resetPaymentHelp();
   setButtonBusy(button, true, "Обрабатываем…");
   const key = paymentKeys.get(installmentId) || makeKey("pay");
   paymentKeys.set(installmentId, key);
@@ -675,12 +735,18 @@ async function payInstallment(installmentId, button) {
       headers: { "Idempotency-Key": key }
     });
     paymentKeys.delete(installmentId);
-    showMessage("wallet-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
-    await refreshAfterSuccess("wallet-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(1), loadReminders(1), loadSummary()]);
+    showMessage("payment-message", "Платёж обработан. Новый баланс: " + rubles(result.wallet_balance), "success");
+    await refreshAfterSuccess("payment-message", [loadWallet(), loadOrders(), loadInstallments(), loadTransactions(1), loadReminders(1), loadSummary()]);
   } catch (error) {
-    showMessage("wallet-message", errorText(error), "error");
+    if (session !== accessToken) return;
+    showMessage("payment-message", errorText(error), "error");
+    if (error.code === "INSUFFICIENT_FUNDS") {
+      fundingTarget = item;
+      fundPayment.hidden = false;
+    }
     setButtonBusy(button, false);
   }
+  if (session === accessToken) byId("payment-message").scrollIntoView({block:"nearest"});
 }
 async function enterWorkspace(token) {
   accessToken = token;
@@ -903,6 +969,9 @@ byId("topup-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ amount, idempotency_key: topupRetry.key })
     });
     topupRetry = null;
+    fundingTarget = null;
+    fundPayment.hidden = true;
+    if (!returnToPayments.hidden) showMessage("payment-message", "Баланс пополнен. Для оплаты выбери взнос.");
     form.reset();
     showMessage("wallet-message", "Виртуальный баланс пополнен на " + rubles(result.transaction.amount) + ".", "success");
     await refreshAfterSuccess("wallet-message", [loadWallet(), loadTransactions(1)]);

@@ -245,3 +245,8 @@ nav.data-row button:disabled { opacity:.55; cursor:default; }
 .pilot-table td,.pilot-table th { padding:10px; border-bottom:1px solid var(--line); text-align:right; }
 .pilot-table th:first-child { text-align:left; white-space:nowrap; position:sticky; left:0; background:white; }
 .pilot-table thead th,.pilot-table tbody tr:last-child > * { background:var(--soft); font-weight:750; }
+
+#payment-message:empty { display:none; }
+#payment-message:not(:empty) { font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+#fund-payment, #return-to-payments { margin-top:10px; white-space:normal; max-width:100%; }
+#schedule-title, #payment-message, #topup-form { scroll-margin-block:16px 96px; }
