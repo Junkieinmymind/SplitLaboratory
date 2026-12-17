@@ -34,7 +34,7 @@ async function request(path, options = {}) {
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   let response;
   try {
-    response = await fetch(API + path, { ...options, headers });
+    response = await fetch(API + path, { cache: "no-store", ...options, headers });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Не удалось связаться с сервером. Проверь подключение и повтори запрос.");
   }
@@ -123,6 +123,11 @@ function clearSession() {
   lists.clear();
   topupRetry = null;
   resetPaymentHelp();
+  clearTimeout(resumeTimer);
+  refreshSerial++;
+  walletSerial++;
+  linkSerial++;
+  syncNotice("");
   byId("login-form").reset();
   byId("register-form").reset();
   byId("application-form").reset();
@@ -139,6 +144,7 @@ function clearSession() {
   for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
+  delete byId("selected-product-id").dataset.price;
   byId("selected-product").textContent = "Сначала выбери товар в каталоге выше.";
   catalog = [];
 }
@@ -187,10 +193,18 @@ function renderProducts() {
     emptyState(container, "В каталоге пока нет доступных товаров.");
     return;
   }
-  const icons = {headphones:"🎧", keyboard:"⌨️", monitor:"🖥️", books:"📚", backpack:"🎒"};
+  const artwork = new Set(["headphones", "keyboard", "monitor", "books", "backpack"]);
   catalog.forEach((product) => {
     const card = node("article", "product-card");
-    card.append(node("div", "product-icon", icons[product.product_id] || "📦"));
+    const id = product.product_id;
+    card.dataset.productId = id;
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("class", "product-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(icon.namespaceURI, "use");
+    use.setAttribute("href", "#art-" + (artwork.has(id) ? id : "box"));
+    icon.append(use);
+    card.append(icon);
     card.append(node("div", "product-category", product.category));
     card.append(node("h3", "product-name", product.name));
     card.append(node("p", "product-description", product.description || "Учебный товар из синтетического каталога."));
@@ -251,6 +265,7 @@ function selectProduct(product) {
   launchTarget = null;
   showMessage("catalog-message", "");
   byId("selected-product-id").value = product.product_id;
+  byId("selected-product-id").dataset.price = product.price;
   byId("selected-product").textContent = product.name + " · " + rubles(product.price);
   byId("application").scrollIntoView({ block: "start" });
   showMessage("application-message", "Товар выбран. Заполни профиль и отправь заявку.");
@@ -505,8 +520,11 @@ async function loadSummary() {
   }
 }
 
+let walletSerial = 0;
 async function loadWallet() {
+  const serial = ++walletSerial;
   const wallet = await request("/wallets/me");
+  if (serial !== walletSerial) return;
   byId("wallet-balance").textContent = rubles(wallet.balance);
   byId("wallet-notice").textContent = wallet.notice || "Виртуальные средства · не реальные деньги";
 }
@@ -561,6 +579,16 @@ function pagedList(id, label, endpoint, size, render) {
 
 const loadProducts = pagedList("products", "Каталог", "/products", 100, (result) => {
   catalog = result.items || [];
+  const selected = byId("selected-product-id");
+  const current = catalog.find(product => product.product_id === selected.value);
+  const complete = result.total <= catalog.length;
+  if (selected.value && ((current && (current.is_active === false || current.price !== selected.dataset.price))
+      || (!current && complete))) {
+    selected.value = "";
+    delete selected.dataset.price;
+    byId("selected-product").textContent = "Выбери товар заново";
+    showMessage("application-message", "Цена или доступность товара изменилась. Сверь каталог.", "error");
+  }
   renderProducts();
 });
 const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (result) => {
@@ -647,17 +675,46 @@ const loadReminders = pagedList("reminders-list", "Напоминания", "/re
     container.append(row);
   });
 });
-async function refreshWorkspace() {
+let refreshSerial = 0;
+let resumeTimer;
+function syncNotice(text) {
+  const status = byId("sync-status");
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function scheduleResume() {
+  clearTimeout(resumeTimer);
+  if (!accessToken || document.hidden) return;
+  resumeTimer = setTimeout(() => {
+    if (!accessToken || document.hidden) return;
+    void refreshWorkspace(true);
+    if (!byId("tg-pair").disabled && !byId("tg-unpair").disabled) void loadTelegram();
+  }, 250);
+}
+window.addEventListener("online", scheduleResume);
+window.addEventListener("pageshow", event => { if (event.persisted) scheduleResume(); });
+document.addEventListener("visibilitychange", scheduleResume);
+window.addEventListener("offline", () => {
+  clearTimeout(resumeTimer);
+  if (accessToken) syncNotice("Нет сети. Показаны последние данные. После подключения обновим их.");
+});
+
+async function refreshWorkspace(silent = false) {
+  const serial = ++refreshSerial;
   const tasks = await Promise.allSettled([
     loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ]);
+  if (serial !== refreshSerial || !accessToken) return;
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
     const first = failed[0].reason;
     if (first.status === 401) return;
-    showMessage("wallet-message", errorText(first), "error");
+    syncNotice("Часть данных могла устареть. Проверь соединение и нажми «Обновить».");
+    if (!silent) showMessage("wallet-message", errorText(first), "error");
   } else {
-    showMessage("wallet-message", "Данные кабинета обновлены.", "success");
+    syncNotice("");
+    if (!silent) showMessage("wallet-message", "Данные кабинета обновлены.", "success");
   }
 }
 async function refreshAfterSuccess(messageId, tasks) {
@@ -694,8 +751,10 @@ fundPayment.addEventListener("click", async () => {
   if (!target) return;
   setButtonBusy(fundPayment, true, "Проверяем баланс…");
   try {
+    const serial = ++walletSerial;
     const wallet = await request("/wallets/me");
     if (target !== fundingTarget) return;
+    if (serial !== walletSerial) throw new Error("Balance changed");
     const balance = kopecks(wallet.balance);
     const due = kopecks(target.amount);
     if (balance === null || due === null) throw new Error();
@@ -830,15 +889,17 @@ function renderTelegram(linked) {
     : launchData ? "Привяжи аккаунт, чтобы в следующий раз войти без пароля. Напоминания включаются отдельно."
     : "Для привязки открой приложение заново через /app в личном чате с ботом и войди с паролем.";
 }
+let linkSerial = 0;
 async function loadTelegram() {
+  const serial = ++linkSerial;
   const session = accessToken;
   byId("tg-retry").disabled = true;
   try {
     const result = await request("/users/me/telegram");
-    if (session !== accessToken || typeof result.linked !== "boolean") return;
+    if (serial !== linkSerial || session !== accessToken || typeof result.linked !== "boolean") return;
     renderTelegram(result.linked);
   } catch (error) {
-    if (session !== accessToken) return;
+    if (serial !== linkSerial || session !== accessToken) return;
     if (error.status === 404) {
       if (!document.documentElement.classList.contains("mini-app")) return;
       byId("tg-settings").hidden = false;
@@ -851,7 +912,7 @@ async function loadTelegram() {
     byId("tg-status").textContent = "Не удалось проверить привязку";
     byId("tg-hint").textContent = "Проверь соединение и повтори запрос.";
     byId("tg-retry").hidden = false;
-  } finally { byId("tg-retry").disabled = false; }
+  } finally { if (serial === linkSerial) byId("tg-retry").disabled = false; }
 }
 byId("tg-retry").addEventListener("click", loadTelegram);
 
@@ -864,6 +925,8 @@ async function telegramAction(action) {
   if (button.disabled || button.hidden || (!unlink && !launchData)) return;
   if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
     "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
+  linkSerial++;
+  byId("tg-retry").disabled = false;
   setButtonBusy(button, true, "Проверяем…");
   try {
     const result = await request(login ? "/auth/telegram" : "/users/me/telegram", {
@@ -882,13 +945,14 @@ async function telegramAction(action) {
     let hint = "Не удалось связаться с Telegram. Попробуй ещё раз.";
     if (error.code === "TELEGRAM_NOT_LINKED") {
       setAuthMode("login");
+      byId("tg-login").hidden = byId("tg-login-hint").hidden = true;
       hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем открой «Профиль».";
     } else if (error.code === "TELEGRAM_INVALID" || error.code === "TELEGRAM_CONFLICT") {
       discardLaunch();
       if (!login) await loadTelegram();
       if (session !== accessToken) return;
       hint = error.code === "TELEGRAM_INVALID"
-        ? "Ссылка для входа устарела. Снова открой /app в чате с ботом."
+        ? "Не удалось подтвердить запуск. Закрой Mini App и снова открой /app в чате с ботом."
         : "Этот запуск уже использован или аккаунт связан с другим профилем. Снова открой /app и проверь привязку.";
     } else if (error.status === 404 || error.code === "TELEGRAM_DISABLED") {
       hint = "Вход через Telegram недоступен. Используй логин и пароль.";
@@ -952,7 +1016,7 @@ byId("logout-button").addEventListener("click", () => {
   setAuthMode("login");
   showAuth("Ты вышел из аккаунта.");
 });
-byId("refresh-button").addEventListener("click", refreshWorkspace);
+byId("refresh-button").addEventListener("click", () => refreshWorkspace());
 
 byId("topup-form").addEventListener("submit", async (event) => {
   event.preventDefault();

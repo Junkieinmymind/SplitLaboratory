@@ -37,6 +37,7 @@ SCENARIO = """
   launchData = 'synthetic-only';
   byId('tg-login').hidden = false;
   await telegramAction('login');
+  check(byId('tg-login').hidden, 'unlinked Telegram login cannot loop');
   check(launchData && byId('auth-message').textContent.includes('не привязан'), 'login fallback');
   await enterWorkspace('offline');
   check(!byId('tg-retry').hidden && byId('tg-unpair').hidden, 'link status network failure');
@@ -114,6 +115,43 @@ SCENARIO = """
     return {ok:true, json:async () => ({items,page,page_size:size,total:count})};
   };
   const settle = async () => {for (let i=0;i<32;i++) await Promise.resolve()};
+  const beforeStress = window.fetch;
+  const delayedWallets = [];
+  window.fetch = url => new Promise(resolve => delayedWallets.push(value =>
+    resolve({ok:true,json:async () => ({balance:value})})));
+  const reads = Array.from({length:50}, () => loadWallet());
+  for (let i=49; i>=0; i--) {
+    delayedWallets[i](String(i)+'.00');
+    await reads[i];
+  }
+  check(byId('wallet-balance').textContent===rubles('49.00'), 'latest wallet wins');
+  let slowLink;
+  window.fetch = () => new Promise(resolve => { slowLink = resolve; });
+  const slowCheck = loadTelegram();
+  window.fetch = async () => ({ok:true,json:async () => ({linked:true})});
+  await loadTelegram();
+  slowLink({ok:true,json:async () => ({linked:false})});
+  await slowCheck;
+  check(!byId('tg-unpair').hidden, 'ignore stale link status');
+  const ids = ['books','monitor','headphones','backpack','keyboard','constructor','unknown'];
+  for (let i=0; i<35; i++) {
+    ids.push(ids.shift());
+    catalog = ids.map(id=>({product_id:id, name:id, price:'15.00', category:'Demo'}));
+    renderProducts();
+    for (const card of byId('products').children) {
+      const id = card.dataset.productId;
+      const symbol = ['unknown','constructor'].includes(id) ? 'box' : id;
+      check(card.querySelector('use').getAttribute('href')==='#art-'+symbol && byId('art-'+symbol), 'catalogue art');
+    }
+  }
+  window.fetch = beforeStress;
+  selectProduct({product_id:'books',name:'Книги',price:'12.00'});
+  window.fetch = async () => ({ok:true,json:async () => ({
+    items:[{product_id:'books',name:'Книги',price:'12.01',is_active:true}], total:1
+  })});
+  await loadProducts();
+  check(!byId('selected-product-id').value && byId('application-message').textContent.includes('Цена'), 'stale price');
+  window.fetch = beforeStress;
   const previousFetch = window.fetch;
   const amountInput = byId('topup-form').elements.namedItem('amount');
   let available = '19.99';

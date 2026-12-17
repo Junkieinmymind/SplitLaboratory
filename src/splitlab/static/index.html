@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="SplitLab — учебный BNPL-симулятор с виртуальным балансом, прозрачным расчётом и графиком платежей.">
   <meta name="theme-color" content="#17231f">
+  <link rel="icon" href="data:,">
   <title>SplitLab — осознанные покупки и платежи</title>
   <script>
     // Presentation only. Telegram launch parameters never establish identity.
@@ -15,6 +16,29 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="art-headphones" viewBox="0 0 64 64">
+      <path d="M9 38v-9a23 23 0 0 1 46 0v9M15 27a17 17 0 0 1 34 0" fill="none"/>
+      <rect x="7" y="31" width="15" height="23" rx="6"/><rect x="42" y="31" width="15" height="23" rx="6"/>
+      <path d="M16 33v19m32-19v19"/>
+    </symbol>
+    <symbol id="art-keyboard" viewBox="0 0 64 64">
+      <rect x="4" y="15" width="56" height="34" rx="5"/>
+      <path d="M12 24h2m7 0h2m7 0h2m7 0h2m7 0h3M12 32h5m7 0h2m7 0h2m7 0h9M12 40h3m7 0h20m7 0h3"/>
+    </symbol>
+    <symbol id="art-monitor" viewBox="0 0 64 64">
+      <rect x="5" y="9" width="54" height="36" rx="4"/><path d="M6 38h52M27 46l-2 8m12-8 2 8M18 55h28M15 26l8-8m-2 13 6-6"/>
+    </symbol>
+    <symbol id="art-books" viewBox="0 0 64 64">
+      <path d="M54 10H17a7 7 0 0 0 0 14h37l-3-7zM10 24h37a7 7 0 0 1 0 14H10l3-7zM54 38H17a7 7 0 0 0 0 14h37l-3-7z"/>
+      <path d="M22 17h27M15 31h27M22 45h27"/>
+    </symbol>
+    <symbol id="art-backpack" viewBox="0 0 64 64">
+      <path d="M25 14V9a7 5 0 0 1 14 0v5M12 32q0-20 20-20t20 20v19q0 6-6 6H18q-6 0-6-6z"/>
+      <rect x="19" y="33" width="26" height="17" rx="4"/><path d="M20 39h24M27 22h10M38 40v3"/>
+    </symbol>
+    <symbol id="art-box" viewBox="0 0 64 64"><path d="M6 18 32 6l26 12v28L32 58 6 46zM6 18l26 12 26-12M32 30v28M19 12l26 12"/></symbol>
+  </svg>
   <header class="topbar">
     <a class="brand" href="/" aria-label="SplitLab — на главную"><span class="brand-mark">S</span> SplitLab</a>
     <nav aria-label="Основная навигация">
@@ -101,6 +125,7 @@
           Платежи
         </button>
       </nav>
+      <div id="sync-status" role="status" hidden></div>
       <div class="workspace-heading">
         <div><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h2>Привет, <span id="user-name">пользователь</span></h2><p class="muted">Управляй учебными операциями и следи за платежами.</p></div>
         <button type="button" id="logout-button" class="button button-light">Выйти</button>

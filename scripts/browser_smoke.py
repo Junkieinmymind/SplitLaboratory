@@ -61,7 +61,14 @@ def test_browser():
           && !q('#orders-list .data-row') && !q('#decision-card .explanation');
     """)
     print("Telegram product selection passed without automatic submission")
-    for width in (320, 375, 390):
+    assert js("""
+        return [...document.querySelectorAll('.product-card')].length === 5 &&
+          [...document.querySelectorAll('.product-card')].every(card => {
+            const icon = card.querySelector('svg use');
+            return icon.getAttribute('href') === '#art-' + card.dataset.productId && icon.getBBox().width > 0;
+          });
+    """)
+    for width in (320, 360, 375, 390, 430, 560, 600, 700):
         viewport(width)
         assert js("""
             const bar = q('#mini-nav');
@@ -69,6 +76,22 @@ def test_browser():
               [...bar.children].every(b => b.offsetHeight >= 44 &&
                 b.getBoundingClientRect().right <= window.innerWidth);
         """), f"Mini App navigation at {width}px"
+        assert js("""
+            return document.documentElement.scrollWidth <= innerWidth + 1 &&
+              [...document.querySelectorAll('.product-card')].every(card =>
+                card.scrollWidth <= card.clientWidth + 1 && card.querySelector('.pick-button').offsetHeight >= 44);
+        """), f"Overflow at {width}px"
+    viewport(390)
+    js("""
+       window.syncCalls = [];
+       const previous = window.fetch;
+       window.fetch = (url, opts) => { window.syncCalls.push([url,opts.method || 'GET']); return previous(url, opts); };
+       window.dispatchEvent(new Event('offline'));
+       for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
+    """)
+    wait("window.syncCalls.length >= 8 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===8 && syncCalls.every(pair=>pair[1]==='GET')")
+    print("Resume stress passed: 30 online signals, 8 reads, zero writes")
     for section in ("catalog", "payments", "account", "profile-panel"):
         js(f"q('[data-section={section}]').click()")
         wait(f"q('#{section}').contains(document.activeElement)")
@@ -79,7 +102,7 @@ def test_browser():
           && q('#tg-pair').hidden && q('#tg-unpair').hidden
           && q('#tg-status').textContent.includes('недоступна');
     """)
-    print("Mini App shortcuts passed at 320, 375 and 390 CSS pixels")
+    print("Mini App navigation and catalogue passed at 8 widths from 320 to 700px")
     js("""
        q('#profile-alias').value='Demo';
        q('#profile-form [name=income]').value='90000';

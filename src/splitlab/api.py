@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,6 +31,9 @@ from splitlab.simulator import simulate_schedule
 from splitlab.store import read_metrics, record_event
 
 PACKAGE_DIR = Path(__file__).resolve().parent
+UI_VERSION = hashlib.sha256(b"".join(
+    (PACKAGE_DIR / "static" / name).read_bytes() for name in ("index.html", "styles.css", "app.js")
+)).hexdigest()[:12]
 
 
 def create_app(
@@ -87,6 +92,9 @@ def create_app(
         request.state.request_id = request_id
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-SplitLab-UI"] = UI_VERSION
+        if request.url.path == "/" or request.url.path.startswith(("/static/", "/api/")):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @application.exception_handler(HTTPException)
@@ -119,6 +127,8 @@ def create_app(
                 exc.status_code, "REQUEST_ERROR"
             ),
         )
+        if code in {"TELEGRAM_INVALID", "TELEGRAM_NOT_LINKED", "TELEGRAM_CONFLICT"}:
+            logging.getLogger(__name__).warning("Telegram launch rejected (%s)", code)
         message_by_code = {
             "UNAUTHORIZED": "Требуется действующая авторизация.",
             "FORBIDDEN": "Недостаточно прав для выполнения операции.",
