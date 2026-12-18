@@ -55,6 +55,7 @@ from splitlab.models import (
 )
 from splitlab.schemas import (
     ClockAdvanceRequest,
+    ClockResetRequest,
     ClockResponse,
     CustomProductCreateRequest,
     PaymentPlanIntervalRequest,
@@ -86,7 +87,9 @@ CATALOG_CATEGORIES = {"Электроника", "Аксессуары", "Обу�
 
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail=code)
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}
+    )
 
 
 def _parse_query_money(value: str, field_name: str) -> int:
@@ -282,6 +285,29 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             )
         return ClockResponse(today=today, version=version)
 
+    @router.post("/clock/me/reset", response_model=ClockResponse)
+    async def reset_clock(
+        payload: ClockResetRequest, user: User = Depends(current_user_dependency)
+    ):
+        async with in_transaction() as connection:
+            if not await timeline.clock_available(connection):
+                raise HTTPException(status_code=503, detail="CLOCK_MIGRATION_REQUIRED")
+            current = PersonalClock.filter(user_id=user.user_id, version=payload.version)
+            clock = await current.using_db(connection).first()
+            if clock is None:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            today = datetime.now(UTC).date()
+            version = clock.version + 1
+            changed = await current.using_db(connection).update(
+                today=today, version=version, updated_at=datetime.now(UTC)
+            )
+            if changed != 1:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            await timeline.sync_schedule(
+                user.user_id, connection, now=datetime.combine(today, time.min, tzinfo=UTC)
+            )
+        return ClockResponse(today=today, version=version)
+
     @router.get("/admin/analytics")
     async def weekly_analytics(response: Response, _: User = Depends(admin_dependency)):
         response.headers["Cache-Control"] = "no-store"
@@ -448,24 +474,24 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                 "Product price must be at least four kopecks to create four positive installments.",
             )
         product_id = custom_product_id(user.user_id, payload.name, price_minor)
-        existing = await Product.filter(product_id=product_id).first()
-        if existing is not None:
-            response.status_code = 200
-            return _product_payload(existing)
-        if (
-            await Product.filter(
-                product_id__startswith=custom_product_prefix(user.user_id),
-                is_active=False,
-            ).count()
-            >= MAX_CUSTOM_PRODUCTS
-        ):
-            raise _error(
-                409,
-                "CUSTOM_PRODUCT_LIMIT",
-                "Достигнут лимит собственных товаров.",
-            )
         try:
             async with in_transaction() as connection:
+                existing = await Product.filter(product_id=product_id).using_db(connection).first()
+                if existing is not None:
+                    response.status_code = 200
+                    return _product_payload(existing)
+                if (
+                    await Product.filter(
+                        product_id__startswith=custom_product_prefix(user.user_id),
+                        is_active=False,
+                    ).using_db(connection).count()
+                    >= MAX_CUSTOM_PRODUCTS
+                ):
+                    raise _error(
+                        409,
+                        "CUSTOM_PRODUCT_LIMIT",
+                        "Достигнут лимит собственных товаров.",
+                    )
                 product = await Product.create(
                     product_id=product_id,
                     name=payload.name,
@@ -546,6 +572,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         payload: ProductUpdateRequest,
         actor: User = Depends(admin_dependency),
     ):
+        if product_id.startswith("custom-"):
+            raise _error(404, "NOT_FOUND", "Product not found")
         changes = payload.model_dump(exclude_unset=True)
         async with in_transaction() as connection:
             product = (
@@ -833,6 +861,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                             "APPLICATION_HAS_PAYMENTS",
                             "Нельзя удалить заявку с оплаченными платежами.",
                         )
+                    if any(item.status == "overdue" for item in installments):
+                        raise _error(409, "OVERDUE_ACTIVE", "Сначала погасите просроченный платёж.")
                     if installment_ids:
                         await Reminder.filter(
                             installment_id__in=installment_ids
@@ -1004,30 +1034,26 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             ]
             if not unpaid:
                 raise _error(409, "PLAN_NOT_ACTIVE", "Payment plan is completed")
-            if paid:
-                anchor = paid[-1].due_date
-                due_dates = [
-                    anchor + timedelta(days=payload.interval_days * offset)
-                    for offset in range(1, len(unpaid) + 1)
-                ]
-            else:
-                due_dates = [
-                    plan.first_due_date
-                    + timedelta(days=payload.interval_days * offset)
-                    for offset in range(len(unpaid))
-                ]
-            if any(item > date.max for item in due_dates):
-                raise _error(
-                    422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range"
-                )
+            if any(item.status == "overdue" for item in unpaid):
+                raise _error(409, "OVERDUE_ACTIVE", "Сначала погасите просроченный платёж.")
+            if paid and paid[-1].sequence_no > unpaid[0].sequence_no:
+                raise _error(409, "PAYMENT_ORDER", "Нельзя переносить взносы перед оплаченным.")
+            anchor = paid[-1].due_date if paid else plan.first_due_date
+            first_offset = int(bool(paid))
+            if (date.max - anchor).days < payload.interval_days * (len(unpaid) - 1 + first_offset):
+                raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
+            due_dates = [
+                anchor + timedelta(days=payload.interval_days * (index + first_offset))
+                for index in range(len(unpaid))
+            ]
             previous_interval = effective_plan_interval(plan, installments)
             business_today = (
                 await timeline.business_now(user.user_id, connection)
             ).date()
+            if due_dates[0] < business_today:
+                raise _error(422, "INVALID_DUE_DATE", "Новый срок уже прошёл.")
             for item, new_due in zip(unpaid, due_dates):
                 item.due_date = new_due
-                if item.status == "overdue" and new_due >= business_today:
-                    item.status = "pending"
                 item.version += 1
                 item.updated_at = now
                 await item.save(
@@ -1054,6 +1080,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                     "previous_interval_days": previous_interval,
                     "interval_days": payload.interval_days,
                     "updated_installments": len(unpaid),
+                    "version": plan.version,
+                    "due_dates": [item.due_date.isoformat() for item in installments],
                 },
                 using_db=connection,
             )
@@ -1264,7 +1292,8 @@ async def seed_catalogue() -> None:
             await Product.create(
                 product_id=source["id"],
                 name=source["name"],
-                description="Вымышленный товар для учебной демонстрации.",
+                description=source.get("description")
+                or "Вымышленный товар для учебной демонстрации.",
                 category=source["category"],
                 price_minor=int(source["price"]) * 100,
                 is_active=True,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,6 +67,9 @@ def evaluate_fixture(path: Path, expenses_key: str, obligations_key: str) -> Eva
 
 
 def main() -> None:
+    engine = hashlib.sha256((ROOT / "src/splitlab/risk.py").read_bytes()).hexdigest()
+    print(f"Engine: splitlab.risk.calculate_limit sha256={engine}")
+    print("Ruleset: educational-rub-v1 (data/RISK_REFERENCE.md)")
     total = Evaluation()
     evaluated_files = []
     for path, expenses_key, obligations_key in FIXTURES:

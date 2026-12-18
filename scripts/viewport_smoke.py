@@ -94,7 +94,8 @@ class Browser:
         })
         actual = self.js("return window.innerWidth")
         if actual != width:
-            raise AssertionError(f"viewport requested={width}, actual={actual}")
+            offenders = self.js("return [...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>arguments[0]+1).slice(0,8).map(e=>[e.tagName,e.id,e.className.toString()])", [width])
+            raise AssertionError(f"viewport requested={width}, actual={actual}, overflow={offenders}")
 
     def navigate(self, url: str) -> None:
         self.call(self.base + "/url", {"url": url})
@@ -244,9 +245,9 @@ def run_checks(browser: Browser, origin: str) -> None:
 
     browser.js("document.querySelector('#profile-panel').open = true")
     set_value(browser, "#profile-alias", "Viewport Demo")
-    set_value(browser, "#profile-form [name=income]", "90000")
-    set_value(browser, "#profile-form [name=monthly_expenses]", "35000")
-    set_value(browser, "#profile-form [name=existing_obligations]", "10000")
+    set_value(browser, "#profile-income", "90000")
+    set_value(browser, "#profile-monthly-expenses", "35000")
+    set_value(browser, "#profile-existing-obligations", "10000")
     browser.js("document.querySelector('#profile-consent').click()")
     browser.wait("!document.querySelector('#profile-save').disabled")
 

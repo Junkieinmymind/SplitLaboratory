@@ -331,3 +331,29 @@ def test_user_control_frontend_contract(tmp_path) -> None:
     assert ".installment-archive" in styles.text
     assert ".order-controls" in styles.text
     assert ".custom-product-form" in styles.text
+
+
+def test_overdue_cannot_be_erased_or_postponed(tmp_path):
+    with TestClient(create_app(tmp_path / "overdue.db", auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "overdue_owner")
+        clock = client.get("/api/v1/clock/me", headers=headers).json()
+        bundle = client.post(
+            "/api/v1/underwriting/applications", headers=headers,
+            json={"product_id": "headphones", "profile": PROFILE, "first_due_date": clock["today"]},
+        ).json()
+        plan = bundle["order"]["payment_plan"]
+        advance = client.post("/api/v1/clock/me/advance", headers=headers,
+                              json={"days": 1, "version": clock["version"]})
+        assert advance.status_code == 200
+        change = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval", headers=headers,
+            json={"interval_days": 14, "version": plan["version"]},
+        )
+        assert change.status_code == 409
+        removal = client.delete(
+            f"/api/v1/underwriting/applications/{bundle['application']['application_id']}",
+            headers=headers,
+        )
+        assert removal.status_code == 409
+        quote = client.post("/api/v1/underwriting/me/limit", headers=headers, json=PROFILE)
+        assert quote.json()["blocked_by_overdue"]

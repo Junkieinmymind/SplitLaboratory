@@ -149,7 +149,12 @@ def format_amount_minor(amount_minor: int) -> str:
     rubles, kopecks = divmod(abs(amount_minor), 100)
     grouped = f"{rubles:,}".replace(",", " ")
     sign = "-" if amount_minor < 0 else ""
-    return f"{sign}{grouped}.{kopecks:02d} ₽"
+    return f"{sign}{grouped},{kopecks:02d} ₽"
+
+
+def format_date_ru(value: date) -> str:
+    """Format a calendar date as DD.MM.YYYY for human-facing text."""
+    return value.strftime("%d.%m.%Y")
 
 
 def build_template_text(kind: str, *, amount_minor: int, due_date: date) -> str:
@@ -157,7 +162,7 @@ def build_template_text(kind: str, *, amount_minor: int, due_date: date) -> str:
     if kind not in REMINDER_KINDS:
         raise ValueError(f"unsupported reminder kind: {kind!r}")
     amount = format_amount_minor(amount_minor)
-    due = due_date.isoformat()
+    due = format_date_ru(due_date)
     if kind == "upcoming":
         return (
             f"Напоминание: платёж {amount} по учебному плану SplitLab нужно "
@@ -356,7 +361,7 @@ def _build_prompt(
     facts = {
         "kind": kind,
         "amount": format_amount_minor(amount_minor),
-        "due_date": due_date.isoformat(),
+        "due_date": format_date_ru(due_date),
         "prepared_text": template_text,
     }
     return (
@@ -374,7 +379,7 @@ def _is_safe_rephrase(candidate: str, *, kind: str, amount_minor: int, due_date:
     if len(candidate) > 400:
         return False
     text = " ".join(candidate.split()).replace(",", ".")
-    amount = format_amount_minor(amount_minor)
+    amount = format_amount_minor(amount_minor).replace(",", ".")
     dates = (due_date.isoformat(), due_date.strftime("%d.%m.%Y"))
     if kind == "upcoming" and "просроч" in text.lower():
         return False
@@ -530,6 +535,7 @@ __all__ = [
     "ReminderResult",
     "build_template_text",
     "format_amount_minor",
+    "format_date_ru",
     "build_telegram_payload",
     "generate_reminder",
     "persist_reminder",
