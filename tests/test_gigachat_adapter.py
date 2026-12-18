@@ -88,3 +88,28 @@ def test_refuse_plaintext_and_saturated_client(monkeypatch):
     gigachat_client._slots.acquire.return_value = False
     with pytest.raises(TimeoutError):
         gigachat_client.complete("example", enabled())
+
+
+def test_client_root_is_scoped_and_pinned(monkeypatch):
+    config = replace(enabled(), gigachat_ca_bundle_file=None)
+    monkeypatch.delenv("SPLITLAB_GIGA_ROOT_DER_B64", raising=False)
+    assert gigachat_client._tls_options(config) == {}
+    monkeypatch.setenv("SPLITLAB_GIGA_ROOT_DER_B64", "YWJj")
+    with pytest.raises(ValueError, match="fingerprint"):
+        gigachat_client._tls_options(config)
+    assert gigachat_client._tls_options(enabled()) == {"ca_bundle_file": "offline-ca.pem"}
+    monkeypatch.setattr(gigachat_client, "_ROOT_SHA256", gigachat_client.hashlib.sha256(b"abc").hexdigest())
+    context = MagicMock()
+    with patch.object(gigachat_client.ssl, "create_default_context", return_value=context):
+        assert gigachat_client._tls_options(config) == {"ssl_context": context}
+    context.load_verify_locations.assert_called_once_with(cadata=b"abc")
+
+
+def test_diagnostics_do_not_log_sdk_payload(monkeypatch, caplog):
+    client = MagicMock(side_effect=OSError("sensitive-response"))
+    monkeypatch.setitem(sys.modules, "gigachat", SimpleNamespace(GigaChat=client))
+    with pytest.raises(OSError):
+        gigachat_client.complete("private-prompt", enabled())
+    assert "category=OSError" in caplog.text
+    for marker in ("sensitive-response", "private-prompt", "offline-test"):
+        assert marker not in caplog.text
