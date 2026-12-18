@@ -21,6 +21,22 @@ def configure(env):
     return args
 
 
+def prepare_copies(directory):
+    """Run after dropping privileges and before the ORM opens an existing database."""
+    from datetime import UTC, datetime
+
+    from splitlab.daily_backup import run_daily
+
+    root = directory / "copies"
+    if root.is_symlink():
+        raise SystemExit("Unsafe backup directory")
+    root.mkdir(mode=0o700, exist_ok=True)
+    source = directory / "events.sqlite3"
+    if source.is_file() and source.stat().st_size:
+        run_daily(source, root, datetime.now(UTC).date())
+        print("Verified daily backup before startup", flush=True)
+
+
 def main():
     import pwd
 
@@ -42,6 +58,8 @@ def main():
     directory.mkdir(mode=0o700, exist_ok=True)
     if not os.access(directory, os.W_OK | os.X_OK):
         raise SystemExit("Volume not writable by appuser. Set RAILWAY_RUN_UID=0 for setup.")
+    if os.getenv("SPLITLAB_BACKUP_DIR") == "/data/splitlab/copies":
+        prepare_copies(directory)
     os.execv(sys.executable, [sys.executable, "-m", "splitlab", *args])
 
 

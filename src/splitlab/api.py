@@ -216,6 +216,10 @@ def create_app(
     def index() -> FileResponse:
         return FileResponse(PACKAGE_DIR / "static" / "index.html")
 
+    @application.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        return FileResponse(PACKAGE_DIR / "static" / "favicon.svg", media_type="image/svg+xml")
+
     @application.get("/api/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
         try:

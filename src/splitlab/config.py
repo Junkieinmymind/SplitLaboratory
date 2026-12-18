@@ -20,6 +20,7 @@ class Settings:
     auth_token_ttl_minutes: int
     wallet_max_topup_minor: int
     app_env: str
+    reminder_upcoming_window_days: int = 2
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -29,7 +30,11 @@ class Settings:
         jwt_secret = os.getenv("AUTH_JWT_SECRET", "").strip()
         token_ttl = int(os.getenv("AUTH_TOKEN_TTL_MINUTES", "60"))
         wallet_max_topup_minor = int(os.getenv("WALLET_MAX_TOPUP_MINOR", "10000000"))
+        window = os.getenv("REMINDER_UPCOMING_WINDOW_DAYS", "2")
+        if not window.isascii() or not window.isdecimal() or int(window) <= 0:
+            raise ValueError("REMINDER_UPCOMING_WINDOW_DAYS must be a positive integer")
         return cls(
+            reminder_upcoming_window_days=int(window),
             database_path=Path(
                 os.getenv("SPLITLAB_DB_PATH", ".splitlab/events.sqlite3")
             ),

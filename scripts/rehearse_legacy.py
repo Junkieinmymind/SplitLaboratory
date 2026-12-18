@@ -69,7 +69,9 @@ def rehearse(source: Path, folder: Path):
             if response.status_code != 200 or response.json()["total_events"] != expected[0]:
                 raise ValueError("Event count mismatch")
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            if tables(db) != TABLES or event_signature(db) != expected:
+            actual_tables = tables(db)
+            allowed = TABLES | {"personal_clocks_v1"}
+            if not (TABLES <= actual_tables <= allowed) or event_signature(db) != expected:
                 raise ValueError("Unexpected schema or changed events")
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Broken foreign keys")

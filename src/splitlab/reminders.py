@@ -114,6 +114,27 @@ class ReminderResult:
         return self.reminder.identity if self.reminder is not None else None
 
 
+def build_telegram_payload(
+    draft: ReminderDraft,
+    *,
+    reminder_id: str | None = None,
+) -> dict[str, object]:
+    """Serialize a trusted Telegram draft without identity or routing metadata."""
+    if draft.channel != "telegram":
+        raise ValueError("expected a telegram draft")
+    payload: dict[str, object] = {
+        "installment_id": draft.installment_id,
+        "kind": draft.kind,
+        "channel": "telegram",
+        "scheduled_for": _as_utc(draft.scheduled_for).isoformat(),
+        "message_text": draft.message_text,
+        "template_id": draft.template_id,
+    }
+    if reminder_id is not None:
+        payload["reminder_id"] = reminder_id
+    return payload
+
+
 def reminder_key(
     installment_id: str, kind: str, channel: str
 ) -> tuple[str, str, str]:
@@ -509,6 +530,7 @@ __all__ = [
     "ReminderResult",
     "build_template_text",
     "format_amount_minor",
+    "build_telegram_payload",
     "generate_reminder",
     "persist_reminder",
     "plan_reminder",

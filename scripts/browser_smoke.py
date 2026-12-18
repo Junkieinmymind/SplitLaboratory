@@ -89,9 +89,13 @@ def test_browser():
        window.dispatchEvent(new Event('offline'));
        for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
     """)
-    wait("window.syncCalls.length >= 8 && q('#sync-status').hidden")
-    assert js("return syncCalls.length===8 && syncCalls.every(pair=>pair[1]==='GET')")
-    print("Resume stress passed: 30 online signals, 8 reads, zero writes")
+    wait("window.syncCalls.length >= 9 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===9 && syncCalls.every(pair=>pair[1]==='GET')")
+    print("Resume stress passed: 30 online signals, 9 reads, zero writes")
+    wait("!q('#clock-advance-day').disabled")
+    js("window.startDay = q('#clock-date').textContent; q('#clock-advance-day').click()")
+    wait("!q('#clock-advance-day').disabled && q('#clock-date').textContent !== window.startDay")
+    assert js("return syncCalls.filter(pair=>pair[1]==='POST').length===1")
     for section in ("catalog", "payments", "account", "profile-panel"):
         js(f"q('[data-section={section}]').click()")
         wait(f"q('#{section}').contains(document.activeElement)")

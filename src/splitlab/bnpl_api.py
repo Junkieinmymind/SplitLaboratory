@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -34,6 +34,7 @@ from splitlab.models import (
     Order,
     Payment,
     PaymentPlan,
+    PersonalClock,
     Product,
     Reminder,
     UnderwritingApplication,
@@ -43,6 +44,8 @@ from splitlab.models import (
     WalletTransaction,
 )
 from splitlab.schemas import (
+    ClockAdvanceRequest,
+    ClockResponse,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -230,6 +233,41 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
     async def synced_user(user: User = Depends(current_user_dependency)):
         await timeline.refresh_schedule(user.user_id)
         return user
+
+    @router.get("/clock/me", response_model=ClockResponse)
+    async def read_clock(user: User = Depends(current_user_dependency)):
+        if not await timeline.clock_available():
+            raise HTTPException(status_code=503, detail="CLOCK_MIGRATION_REQUIRED")
+        clock, _ = await PersonalClock.get_or_create(
+            user_id=user.user_id,
+            defaults={"clock_id": str(uuid4()), "today": datetime.now(UTC).date()},
+        )
+        return ClockResponse(today=clock.today, version=clock.version)
+
+    @router.post("/clock/me/advance", response_model=ClockResponse)
+    async def advance_clock(
+        payload: ClockAdvanceRequest, user: User = Depends(current_user_dependency)
+    ):
+        async with in_transaction() as connection:
+            if not await timeline.clock_available(connection):
+                raise HTTPException(status_code=503, detail="CLOCK_MIGRATION_REQUIRED")
+            current = PersonalClock.filter(user_id=user.user_id, version=payload.version)
+            clock = await current.using_db(connection).first()
+            if clock is None:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            if clock.today > date.max - timedelta(days=payload.days):
+                raise HTTPException(status_code=422, detail="VALIDATION_ERROR")
+            today = clock.today + timedelta(days=payload.days)
+            version = clock.version + 1
+            changed = await current.using_db(connection).update(
+                today=today, version=version, updated_at=datetime.now(UTC)
+            )
+            if changed != 1:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            await timeline.sync_schedule(
+                user.user_id, connection, now=datetime.combine(today, time.min, tzinfo=UTC)
+            )
+        return ClockResponse(today=today, version=version)
 
     @router.get("/admin/analytics")
     async def weekly_analytics(response: Response, _: User = Depends(admin_dependency)):
@@ -599,6 +637,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         ).to_dict()
         explanation, explanation_mode = await explain_async(risk_decision)
         today = (await timeline.business_now(user.user_id)).date()
+        if payload.first_due_date is None and today > date.max - timedelta(days=7):
+            raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
         first_due_date = payload.first_due_date or (today + timedelta(days=7))
         if first_due_date > date.max - timedelta(days=21):
             raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")

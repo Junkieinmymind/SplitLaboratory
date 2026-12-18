@@ -30,3 +30,32 @@ def test_railway_requires_storage_and_telegram_origin():
     env["TELEGRAM_WEBAPP_URL"] = "https://custom.example.org"
     configure(env)
     assert env["TELEGRAM_WEBAPP_URL"] == "https://custom.example.org"
+
+
+def test_snapshot_before_restart(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from splitlab.api import create_app
+    from splitlab.backup import restore
+
+    monkeypatch.delenv("SPLITLAB_BACKUP_DIR", raising=False)
+    monkeypatch.delenv("SPLITLAB_RESTIC_REPOSITORY", raising=False)
+    prepare = configure.__globals__["prepare_copies"]
+    prepare(tmp_path)
+    source = tmp_path / "events.sqlite3"
+    assert not source.exists()
+    with TestClient(create_app(source, auth_secret_key="a" * 48)) as client:
+        assert client.get("/favicon.ico").headers["content-type"] == "image/svg+xml"
+    prepare(tmp_path)
+    prepare(tmp_path)
+    snapshot, = (tmp_path / "copies" / "splitlab-daily").glob("*.sqlite3")
+    restore(snapshot, tmp_path / "recovered.sqlite3", snapshot.stem[-64:])
+
+
+def test_refuse_backup_symlink(tmp_path):
+    try:
+        (tmp_path / "copies").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation unavailable")
+    with pytest.raises(SystemExit, match="Unsafe"):
+        configure.__globals__["prepare_copies"](tmp_path)
