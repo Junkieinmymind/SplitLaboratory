@@ -35,3 +35,9 @@ SPLITLAB_BACKUP_DIR="" SPLITLAB_DB_PATH=./candidate.sqlite3 uv run --locked pyth
 ```bash
 uv run --locked --extra dev pytest tests/test_migrate.py tests/test_migration_api.py tests/test_bnpl_api.py
 ```
+
+## Персональный календарь
+
+Ядро v1 остаётся неизменным. Единственное допустимое расширение — таблица personal_clocks_v1 с точным SQL из splitlab.migrate.CLOCK_V1. Для исходной v1 без расширения операции часов вернут 503 CLOCK_MIGRATION_REQUIRED. Остальные маршруты продолжают работать. Для v0 ORM создаёт таблицу при старте.
+
+Для v1 остановите запись и подготовьте проверенную автономную копию по [инструкции](BACKUP.md). Выполните `uv run --locked python -m splitlab.migrate snapshot.sqlite3 candidate.sqlite3 --with-clock`. Версия user_version остаётся равной 1. Проверьте candidate на отдельном экземпляре, сравните остатки и историю, затем переключайте путь при остановленном процессе. Предыдущий код не откроет расширенную v1. До возобновления записи возможен возврат к исходному файлу. После новых операций потребуется сверка и перенос изменений.

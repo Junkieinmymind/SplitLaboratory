@@ -157,6 +157,25 @@ class UserListResponse(BaseModel):
     total: int
 
 
+class ClockAdvanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: StrictInt
+    version: int = Field(strict=True, gt=0, le=2**63 - 1)
+
+    @field_validator("days")
+    @classmethod
+    def allowed_days(cls, value: int) -> int:
+        if value not in (1, 7):
+            raise ValueError("days must be 1 or 7")
+        return value
+
+
+class ClockResponse(BaseModel):
+    today: date
+    version: int
+
+
 class WalletTopUpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

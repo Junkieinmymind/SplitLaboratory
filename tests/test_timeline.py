@@ -63,3 +63,43 @@ def test_overdue_to_paid_late_without_sql(tmp_path, monkeypatch):
         assert stats["paid_amount"] == "8000.00"
         assert stats["outstanding"] == "0.00"
         assert c.get("/api/v1/orders", headers=h).json()["items"][0]["status"] == "completed"
+
+
+def test_configured_window_includes_boundary_only(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from splitlab import explanations
+    from splitlab.config import Settings
+
+    now = datetime(2032, 2, 28, 12, tzinfo=UTC)
+
+    async def fixed_time(user_id, connection=None):
+        return now
+
+    monkeypatch.setenv("REMINDER_UPCOMING_WINDOW_DAYS", "3")
+    monkeypatch.setattr(explanations, "settings",
+                        replace(explanations.settings, gigachat_credentials=None))
+    monkeypatch.setattr(timeline, "settings", Settings.from_env())
+    monkeypatch.setattr(timeline, "business_now", fixed_time)
+    profile = {"income": "90000.00", "monthly_expenses": "35000.00",
+               "existing_obligations": "10000.00"}
+    with TestClient(create_app(tmp_path / "window.sqlite3", auth_secret_key="a"*48)) as client:
+        for days in (3, 4):
+            body = {"username": f"window_{days}", "password": "a synthetic password"}
+            assert client.post("/api/v1/auth/register", json=body).status_code == 201
+            token = client.post("/api/v1/auth/login", json=body).json()["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            result = client.post("/api/v1/underwriting/applications", headers=headers, json={
+                "product_id": "headphones", "profile": profile,
+                "first_due_date": (now.date() + timedelta(days=days)).isoformat(),
+            })
+            assert result.status_code == 201
+            first = result.json()["order"]["payment_plan"]["installments"][0]
+            for _ in range(2):
+                page = client.get("/api/v1/reminders?status=pending", headers=headers).json()
+                assert page["total"] == (1 if days == 3 else 0)
+                if days == 3:
+                    row, = page["items"]
+                    assert row["installment_id"] == first["installment_id"]
+                    assert row["kind"] == "upcoming"
+                    assert datetime.fromisoformat(row["scheduled_for"]) == now

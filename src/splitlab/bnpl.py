@@ -479,7 +479,8 @@ async def pay_installment(
 
         wallet.balance_minor -= installment.amount_minor
         wallet.version += 1
-        wallet.updated_at = payment_time
+        recorded_at = datetime.now(UTC)
+        wallet.updated_at = recorded_at
         await wallet.save(
             using_db=connection,
             update_fields=["balance_minor", "version", "updated_at"],
@@ -488,7 +489,7 @@ async def pay_installment(
         installment.status = next_installment_status
         installment.paid_at = payment_time
         installment.version += 1
-        installment.updated_at = payment_time
+        installment.updated_at = recorded_at
         await installment.save(
             using_db=connection,
             update_fields=["status", "paid_at", "version", "updated_at"],
@@ -506,14 +507,14 @@ async def pay_installment(
         ):
             plan.status = "completed"
             plan.version += 1
-            plan.updated_at = payment_time
+            plan.updated_at = recorded_at
             await plan.save(
                 using_db=connection,
                 update_fields=["status", "version", "updated_at"],
             )
             order.status = "completed"
             order.version += 1
-            order.updated_at = payment_time
+            order.updated_at = recorded_at
             await order.save(
                 using_db=connection,
                 update_fields=["status", "version", "updated_at"],

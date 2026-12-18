@@ -13,6 +13,9 @@ const node = (tag, className, text) => {
 };
 let accessToken = null;
 let currentUser = null;
+let clockState = null;
+let clockBusy = false;
+let clockSessionGeneration = 0;
 let catalog = [];
 const paymentKeys = new Map();
 let topupRetry = null;
@@ -110,6 +113,14 @@ function showWorkspace() {
   byId("user-name").textContent = currentUser.display_name || currentUser.username;
 }
 function clearSession() {
+  clockSessionGeneration++;
+  clockState = null;
+  clockBusy = false;
+  renderClock();
+  showMessage("clock-message", "");
+  const dueDateInput = document.querySelector('input[name="first_due_date"]');
+  if (dueDateInput) delete dueDateInput.dataset.clockDefault;
+  if (byId("application-date-hint")) byId("application-date-hint").textContent = "Дата заявки будет рассчитана по учебному календарю после входа.";
   showMessage("tg-message", "");
   byId("tg-settings").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
   discardLaunch();
@@ -677,6 +688,152 @@ const loadReminders = pagedList("reminders-list", "Напоминания", "/re
 });
 let refreshSerial = 0;
 let resumeTimer;
+
+function validClockState(payload) {
+  const today = payload?.today;
+  const version = payload?.version;
+  if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today) ||
+      !Number.isInteger(version) || version < 1) {
+    throw new ApiError(0, "INVALID_CLOCK_RESPONSE", "Сервер вернул некорректную учебную дату.");
+  }
+  const parsed = new Date(today + "T00:00:00Z");
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== today) {
+    throw new ApiError(0, "INVALID_CLOCK_RESPONSE", "Сервер вернул некорректную учебную дату.");
+  }
+  return { today, version };
+}
+
+function renderClock() {
+  const date = byId("clock-date");
+  if (!date) return;
+  date.textContent = clockState
+    ? new Date(clockState.today + "T00:00:00Z").toLocaleDateString("ru-RU", {
+      day: "numeric", month: "long", year: "numeric", timeZone: "UTC"
+    })
+    : "—";
+  byId("clock-advance-day").disabled = clockBusy || !clockState;
+  byId("clock-advance-week").disabled = clockBusy || !clockState;
+  byId("clock-panel").setAttribute("aria-busy", String(clockBusy));
+}
+
+function syncClockApplicationDate(previousToday = null) {
+  const hint = byId("application-date-hint");
+  const input = document.querySelector('input[name="first_due_date"]');
+  if (!clockState) return;
+  if (input) {
+    const previousDefault = previousToday
+      ? addCalendarDays(previousToday, 7)
+      : input.dataset.clockDefault || "";
+    if (!input.value || (previousDefault && input.value === previousDefault)) {
+      input.value = defaultDueDate();
+      input.dataset.clockDefault = input.value;
+    }
+  }
+  if (hint) {
+    hint.textContent = "Учебная дата: " + clockState.today +
+      ". По умолчанию первый платёж предлагается через 7 дней; дату можно изменить.";
+  }
+}
+
+async function readClock(session, generation) {
+  const result = await request("/clock/me");
+  if (session !== accessToken || generation !== clockSessionGeneration) return false;
+  const previousToday = clockState?.today || null;
+  const next = validClockState(result);
+  if (clockState && next.version < clockState.version) return false;
+  clockState = next;
+  renderClock();
+  syncClockApplicationDate(previousToday);
+  return true;
+}
+
+async function loadClock() {
+  if (!accessToken || clockBusy) return;
+  const session = accessToken;
+  const generation = clockSessionGeneration;
+  showMessage("clock-message", "Загружаем учебную дату…");
+  try {
+    if (await readClock(session, generation)) {
+      showMessage("clock-message", "Учебная дата загружена.", "success");
+    }
+  } catch (error) {
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    clockState = null;
+    renderClock();
+    byId("application-date-hint").textContent = "Учебная дата недоступна. Дата первого платежа не подставлена автоматически.";
+    showMessage("clock-message", errorText(error), "error");
+  }
+}
+
+async function refreshClockViews() {
+  const results = await Promise.allSettled([
+    loadOrders(1), loadInstallments(1), loadReminders(1), loadSummary()
+  ]);
+  return results.every(result => result.status === "fulfilled");
+}
+
+async function advanceClock(days) {
+  if (!accessToken || !clockState || clockBusy || ![1, 7].includes(days)) return;
+  const session = accessToken;
+  const generation = clockSessionGeneration;
+  const version = clockState.version;
+  clockBusy = true;
+  renderClock();
+  showMessage("clock-message", "Переводим учебную дату…");
+  try {
+    const result = await request("/clock/me/advance", {
+      method: "POST",
+      body: JSON.stringify({ days, version })
+    });
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    const previousToday = clockState.today;
+    clockState = validClockState(result);
+    renderClock();
+    syncClockApplicationDate(previousToday);
+    const refreshed = await refreshClockViews();
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    showMessage("clock-message", refreshed
+      ? "Учебная дата изменена. График и напоминания обновлены."
+      : "Дата изменена, но не все списки обновились. Нажми «Обновить»; перевод даты повторять не нужно.",
+    refreshed ? "success" : "error");
+  } catch (error) {
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    if (error.status === 409 || error.status === 0 || error.status >= 500 ||
+        error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE" ||
+        error.code === "INVALID_CLOCK_RESPONSE") {
+      const previousToday = clockState?.today || null;
+      try {
+        const loaded = await readClock(session, generation);
+        if (!loaded) return;
+        const refreshed = await refreshClockViews();
+        if (session !== accessToken || generation !== clockSessionGeneration) return;
+        const message = error.status === 409
+          ? "Учебная дата изменилась в другой сессии. Текущее значение перечитано с сервера."
+          : "Ответ на перевод не получен. Текущая дата перечитана с сервера; переход автоматически не повторялся.";
+        showMessage("clock-message", refreshed
+          ? message
+          : message + " Некоторые списки не обновились — нажми «Обновить».", refreshed ? "success" : "error");
+      } catch (readError) {
+        if (session !== accessToken || generation !== clockSessionGeneration) return;
+        clockState = null;
+        renderClock();
+        byId("application-date-hint").textContent = "Не удалось подтвердить учебную дату. Повтори загрузку даты перед новой операцией.";
+        showMessage("clock-message",
+          "Не удалось подтвердить результат перевода и перечитать дату: " + errorText(readError),
+          "error");
+      }
+    } else {
+      showMessage("clock-message", errorText(error), "error");
+    }
+  } finally {
+    if (session === accessToken && generation === clockSessionGeneration) {
+      clockBusy = false;
+      renderClock();
+    }
+  }
+}
+
+
 function syncNotice(text) {
   const status = byId("sync-status");
   status.textContent = text;
@@ -703,7 +860,7 @@ window.addEventListener("offline", () => {
 async function refreshWorkspace(silent = false) {
   const serial = ++refreshSerial;
   const tasks = await Promise.allSettled([
-    loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
+    loadClock(), loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ]);
   if (serial !== refreshSerial || !accessToken) return;
   const failed = tasks.filter((item) => item.status === "rejected");
@@ -818,7 +975,8 @@ async function enterWorkspace(token) {
     await Promise.all([loadProfile(), refreshWorkspace()]);
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
-    dateInput.value = defaultDueDate();
+    if (!dateInput.value && clockState) dateInput.value = defaultDueDate();
+    if (dateInput.value) dateInput.dataset.clockDefault = dateInput.value;
     await followLaunchTarget(token);
   } catch (error) {
     if (accessToken !== token) return;
@@ -1018,6 +1176,9 @@ byId("logout-button").addEventListener("click", () => {
 });
 byId("refresh-button").addEventListener("click", () => refreshWorkspace());
 
+byId("clock-advance-day").addEventListener("click", () => advanceClock(1));
+byId("clock-advance-week").addEventListener("click", () => advanceClock(7));
+
 byId("topup-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1206,10 +1367,13 @@ async function loadPilot() {
 byId("pilot-panel").addEventListener("toggle", loadPilot);
 byId("pilot-refresh").addEventListener("click", loadPilot);
 
-function defaultDueDate() {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + 7);
+function addCalendarDays(value, days) {
+  const date = new Date(value + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+function defaultDueDate() {
+  return clockState ? addCalendarDays(clockState.today, 7) : "";
 }
 setAuthMode("login");
 showAuth();
