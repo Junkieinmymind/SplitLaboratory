@@ -576,7 +576,8 @@ def effective_plan_interval(plan: PaymentPlan, installments: list[Installment]) 
             next_gap = (unpaid[1].due_date - unpaid[0].due_date).days
             if next_gap > 0:
                 return next_gap
-    for previous, current in zip(ordered, ordered[1:]):
+    # A completed plan may have been rescheduled after earlier payments.
+    for previous, current in zip(reversed(ordered[:-1]), reversed(ordered)):
         gap = (current.due_date - previous.due_date).days
         if gap > 0:
             return gap
@@ -591,6 +592,11 @@ async def get_payment_plan_for_user(plan_id: str, user_id: str) -> dict[str, Any
     installments = list(
         await Installment.filter(plan_id=plan.plan_id).order_by("sequence_no")
     )
+    return payment_plan_payload(plan, installments)
+
+
+def payment_plan_payload(plan: PaymentPlan, installments: list[Installment]) -> dict[str, Any]:
+    """Serialize a plan and its installments in sequence order."""
     return {
         "plan_id": plan.plan_id,
         "order_id": plan.order_id,
@@ -621,6 +627,7 @@ __all__ = [
     "get_wallet",
     "list_wallet_transactions",
     "pay_installment",
+    "payment_plan_payload",
     "split_amount_into_four",
     "top_up_wallet",
 ]

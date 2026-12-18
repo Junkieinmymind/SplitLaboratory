@@ -308,6 +308,27 @@ SCENARIO = """
   byId('logout-button').click();
   check(!byId('profile-alias').value, 'logout');
   check(!byId('pilot-report').textContent && byId('pilot-panel').hidden,'clear report');
+  rememberToken('fixture');
+  accessToken = null;
+  launchData = 'new-launch';
+  byId('tg-login').hidden = false;
+  window.fetch = async () => ({ok:false,status:503,json:async()=>({})});
+  await restoreSession();
+  check(!accessToken && readStoredToken()==='fixture' && !byId('session-recovery').hidden, 'transient auth outage');
+  check(byId('workspace').hidden && !byId('auth-section').inert, 'no unverified workspace');
+  window.fetch = defaultFetch;
+  await restoreSession();
+  check(!byId('workspace').hidden && byId('session-recovery').hidden, 'session recovered');
+  byId('logout-button').click();
+  check(!readStoredToken(), 'logout removes tab token');
+  rememberToken('expired');
+  accessToken = null;
+  launchData = 'fresh-launch';
+  byId('tg-login').hidden = false;
+  window.fetch = async () => ({ok:false,status:401,json:async()=>({})});
+  await restoreSession();
+  check(!readStoredToken() && byId('workspace').hidden && byId('session-recovery').hidden, 'expired token removed');
+  check(launchData==='fresh-launch' && !byId('tg-login').hidden, 'fresh Telegram launch preserved');
   document.body.textContent = 'PROFILE_OK';
 })().catch(error => {document.body.textContent = 'ERROR ' + error.message});
 """

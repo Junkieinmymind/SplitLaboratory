@@ -1,6 +1,6 @@
 # SplitLab — BNPL Learning Ecosystem
 
-**SplitLab** — учебный BNPL-прототип: маркетплейс вымышленных товаров, прозрачный расчёт демонстрационного лимита, объяснение результата и симулятор четырёх недельных платежей.
+**SplitLab** — учебный BNPL-прототип: маркетплейс вымышленных товаров, прозрачный расчёт демонстрационного лимита, объяснение результата и график из четырёх платежей с изменяемым интервалом.
 
 [Обе анкеты и статус тестирования](docs/SBER2_ACCEPTANCE.md#опросники-пользовательского-исследования) · [Результаты исследования ЦА по 69 анкетам](docs/AUDIENCE_RESEARCH.md)
 
@@ -134,6 +134,12 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 
 **API v1 и границы использования:** C1 Auth реализован (Argon2/JWT, DB-backed role/active checks, operator-only admin seed). Защищённые BNPL v1 endpoints используют DB-backed identity и не принимают user_id от клиента. Доступны виртуальный кошелёк и ограниченное идемпотентное пополнение, каталог, расчёт лимита в копейках, заявки и решения, создание заказа с четырьмя платежами, ручное учебное погашение из виртуального баланса, ledger/payment history и чтение напоминаний. C2 synthetic profile сохраняется только с явным opt-in; отзыв согласия удаляет запись профиля и оставляет только audit metadata. C5 блокирует новую заявку, если backend уже установил status=overdue; дата сама по себе не меняет статус. Внешний money формат — string с двумя знаками, внутренний — integer kopecks. Legacy /api/assess оставлен без изменений и по-прежнему принимает целые рубли; новая v1 использует отдельный minor-unit Risk Engine. Legacy /api/* сохранён для обратной совместимости. PR #28 merged в main 13.12.2026: основной веб-путь использует защищённые /api/v1 endpoints. Статусы обновляются при работе с графиком и заявками. В режиме --telegram включается проверка подписок раз в минуту. Нет реальных денег и платёжных интеграций. Для существующих баз доступен [переход на версию 1 на отдельной копии](docs/SQLITE_V1.md).
 
+## Вход и синхронизация
+
+При перезагрузке вкладки приложение проверяет токен из `sessionStorage`. Если сервер временно недоступен, нажми «Повторить вход». Кнопка «Забыть сеанс» удаляет локальный токен. После закрытия Mini App может потребоваться вход в тот же аккаунт. Анкета хранится на сервере только с согласия пользователя.
+
+Возврат в приложение и кнопка «Обновить» запрашивают актуальные данные. В двух постоянно открытых окнах используй ручное обновление. По умолчанию между взносами семь дней. Изменение интервала не меняет оплаченные взносы. После первой оплаты удалить заявку нельзя.
+
 ## API
 
 | Метод | Путь | Назначение |
@@ -148,23 +154,30 @@ SQLite access is implemented with Tortoise ORM. The existing `demo_events` table
 | GET | /api/v1/auth/me | Текущая авторизованная учётная запись |
 | GET | /api/v1/users/me/summary | Сводка платежей по всем страницам |
 | POST | /api/v1/auth/telegram | Вход после привязки в настроенном Mini App |
-| POST / DELETE | /api/v1/users/me/telegram | Привязка и отвязка Telegram |
+| GET / POST / DELETE | /api/v1/users/me/telegram | Привязка и отвязка Telegram |
 | GET | /api/v1/users/me/profile | Личный псевдоним, версия и сохранённая учебная анкета |
 | PATCH | /api/v1/users/me | Псевдоним, сохранение анкеты с согласием или её удаление с проверкой версии |
 | POST | /api/v1/underwriting/me/limit | Разовый расчёт по трём суммам в теле запроса без сохранения |
 | GET | /api/v1/admin/users | Список пользователей (admin only) |
 | PATCH | /api/v1/admin/users/{user_id} | Отключение пользователя с audit log (admin only) |
-
+| GET | /api/v1/clock/me | Персональная учебная дата |
+| POST | /api/v1/clock/me/advance, /api/v1/clock/me/reset | Перевод часов и возврат к текущей дате с проверкой версии |
+| GET | /api/v1/admin/analytics | Сводка пилота для администратора |
 | GET | /api/v1/wallets/me | Собственный виртуальный баланс |
 | GET | /api/v1/wallets/me/transactions | Собственный ledger с фильтром kind и пагинацией |
 | POST | /api/v1/wallets/me/topup | Идемпотентное учебное пополнение с верхним пределом |
 | GET | /api/v1/products | Каталог с category/price_min/price_max/q и пагинацией |
 | GET | /api/v1/products/{product_id} | Карточка активного товара |
-| POST/PATCH | /api/v1/admin/products | Создание/изменение товара администратором с audit/version |
+| GET / POST | /api/v1/products/custom | Список и создание личных учебных товаров |
+| POST | /api/v1/admin/products | Создание товара администратором |
+| PATCH | /api/v1/admin/products/{product_id} | Изменение товара администратором с проверкой версии |
 | GET | /api/v1/underwriting/me/limit | Текущий учебный лимит |
 | POST | /api/v1/underwriting/applications | Заявка, решение и одобренный заказ/план |
 | GET | /api/v1/underwriting/applications | Собственные заявки |
 | GET | /api/v1/underwriting/applications/{application_id} | Собственная заявка |
+| DELETE | /api/v1/underwriting/applications/{application_id} | Удаление своей заявки до оплаты |
+| GET | /api/v1/orders/{order_id}, /api/v1/payment-plans/{plan_id} | Подробности заказа или графика |
+| PATCH | /api/v1/payment-plans/{plan_id}/interval | Изменение интервала будущих взносов от 1 до 365 дней с проверкой версии |
 | GET | /api/v1/orders, /api/v1/payment-plans | Собственные заказы и графики |
 | GET | /api/v1/installments | Собственные платежи по графику |
 | POST | /api/v1/installments/{installment_id}/pay | Ручное виртуальное погашение с Idempotency-Key |
