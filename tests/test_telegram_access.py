@@ -533,3 +533,54 @@ def test_notify_recovers_after_lookup_error(monkeypatch):
     assert "private-marker" not in failed and "Повтори /notify" in failed
     assert "Привязать Telegram" in missing
     assert "включены" in enabled
+
+
+def test_paired_purchase_survives_restart(tmp_path, monkeypatch):
+    pytest.importorskip("aiogram")
+    monkeypatch.setattr(api, "settings", replace(api.settings, telegram_bot_token=TOKEN))
+    db = tmp_path / "paired-restart.sqlite3"
+    root = "/api/v1/"
+
+    def login(client, route, payload):
+        token = client.post(root + "auth/" + route, json=payload).json()["access_token"]
+        return {"Authorization": "Bearer " + token}
+
+    def snapshot(client, headers):
+        result = {}
+        for path in ("users/me/profile", "users/me/telegram", "wallets/me", "orders",
+                     "wallets/me/transactions", "payments", "installments"):
+            response = client.get(root + path, headers=headers)
+            assert response.status_code == 200
+            result[path] = response.json()
+        return result
+
+    with TestClient(api.create_app(db, auth_secret_key="a"*48)) as client:
+        body = {"username": "restart_owner", "password": "synthetic password"}
+        assert client.post(root + "auth/register", json=body).status_code == 201
+        web = login(client, "login", body)
+        assert client.post(root + "users/me/telegram", headers=web, json=signed("link")).status_code == 200
+        version = client.get(root + "users/me/profile", headers=web).json()["version"]
+        client.patch(root + "users/me", headers=web, json={"version": version, "display_name": "Demo"}).raise_for_status()
+        client.post(root + "wallets/me/topup", headers=web,
+                    json={"amount": "8000.00", "idempotency_key": "sync-credit"}).raise_for_status()
+        mini = login(client, "telegram", signed("open"))
+        assert snapshot(client, mini) == snapshot(client, web)
+        order = client.post(root + "underwriting/applications", headers={**mini, "Idempotency-Key": "sync-order"},
+                            json={"product_id": "headphones", "profile": {
+                                "income": "90000.00", "monthly_expenses": "35000.00",
+                                "existing_obligations": "10000.00"}}).json()["order"]
+        installments = order["payment_plan"]["installments"]
+        assert len(installments) == 4
+        first = installments[0]["installment_id"]
+        payment = client.post(root + f"installments/{first}/pay", json={},
+                              headers={**web, "Idempotency-Key": "sync-pay"}).json()
+        assert payment["wallet_balance"] == "6000.00"
+        before = snapshot(client, web)
+        assert before == snapshot(client, mini)
+        assert before["users/me/profile"]["display_name"] == "Demo"
+        assert before["users/me/telegram"]["linked"]
+        assert before["wallets/me/transactions"]["total"] == 2
+        assert before["payments"]["total"] == before["orders"]["total"] == 1
+
+    with TestClient(api.create_app(db, auth_secret_key="a"*48)) as client:
+        assert snapshot(client, login(client, "telegram", signed("reopen"))) == before

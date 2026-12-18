@@ -69,6 +69,18 @@ def main():
             return (perf_counter() - start) * 1000
 
         elapsed = sorted(pool.map(read, range(384)))
+        def mixed(i):
+            if i % 6 == 0:
+                return call("wallets/me/topup", users[1], {"amount": "1.00", "idempotency_key": "mixed"})
+            index = i % 3
+            expected = ({"6000.00"}, {"0.00", "1.00"}, {"0.00"})
+            assert call("wallets/me", users[index])["balance"] in expected[index]
+
+        writes = [row for row in pool.map(mixed, range(96)) if row is not None]
+        assert len(writes) == 16 and sum(not row["already_processed"] for row in writes) == 1
+        assert call("wallets/me", users[1])["balance"] == "1.00"
+        assert call("wallets/me/transactions", users[1])["total"] == 1
+        print("Mixed sync: 16 concurrent retries, 80 reads, 1 credit")
         print(f"Sync stress: 48 writes, 384 reads, 16 workers, 3 accounts; "
               f"read p95={elapsed[364]:.1f}ms max={elapsed[-1]:.1f}ms; no duplicate or cross-account data")
 

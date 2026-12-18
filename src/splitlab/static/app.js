@@ -284,11 +284,32 @@ function selectProduct(product) {
 const profileNames = ["income", "monthly_expenses", "existing_obligations"];
 let profileVersion = null;
 let profileRequest = 0;
+let profileLocked = false;
+let profileConflict = false;
+let savedAlias = "";
+let profileReadFailed = false;
+
+function profileEdited() {
+  return byId("profile-alias").value !== savedAlias || byId("profile-consent").checked ||
+    profileNames.some(name => {
+      const field = profileForm.elements.namedItem(name);
+      return field.validity.badInput || field.value !== (field.dataset.saved || "");
+    });
+}
+
+function flagProfileConflict() {
+  profileConflict = true;
+  byId("profile-state").textContent = "Есть новая версия · черновик сохранён в форме";
+  showMessage("profile-message", "Профиль изменён в другом окне. Твои правки остались в форме. «Загрузить заново» заменит их версией с сервера.", "error");
+}
 const profileForm = byId("profile-form");
 
 function resetProfile() {
   profileRequest++;
   profileVersion = null;
+  profileConflict = false;
+  savedAlias = "";
+  profileReadFailed = false;
   profileForm.reset();
   for (const name of profileNames) delete profileForm.elements.namedItem(name).dataset.saved;
   byId("profile-panel").open = false;
@@ -300,8 +321,9 @@ function resetProfile() {
 }
 
 function toggleProfile(busy) {
+  profileLocked = busy;
   for (const control of profileForm.elements) {
-    control.disabled = busy || (profileVersion === null && control.id !== "profile-reload");
+    control.disabled = busy || (profileConflict && ["profile-save", "profile-delete"].includes(control.id)) || (profileVersion === null && control.id !== "profile-reload");
   }
 }
 
@@ -318,13 +340,26 @@ function readAmounts(form) {
   return values;
 }
 
-async function loadProfile() {
+async function loadProfile(background = false) {
+  if (profileLocked) return;
+  const edited = background && profileEdited();
   const id = ++profileRequest;
-  toggleProfile(true);
+  if (!background || profileVersion === null) toggleProfile(true);
   try {
     const result = await request("/users/me/profile");
     if (id !== profileRequest) return;
+    if (profileReadFailed && !profileConflict) showMessage("profile-message", "");
+    profileReadFailed = false;
+    if (background && profileVersion !== null) {
+      if (result.version <= profileVersion) return;
+      if (edited || profileEdited()) {
+        flagProfileConflict();
+        return;
+      }
+    }
+    profileConflict = false;
     profileVersion = result.version;
+    savedAlias = result.display_name || "";
     byId("profile-alias").value = result.display_name || "";
     byId("user-name").textContent = result.display_name || currentUser.username;
     for (const name of profileNames) {
@@ -338,16 +373,17 @@ async function loadProfile() {
     showMessage("profile-message", "");
   } catch (error) {
     if (id !== profileRequest) return;
-    profileVersion = null;
-    byId("profile-state").textContent = "Повтори загрузку";
-    showMessage("profile-message", errorText(error), "error");
+    if (profileVersion === null) byId("profile-state").textContent = "Повтори загрузку";
+    profileReadFailed = true;
+    if (!profileConflict) showMessage("profile-message", errorText(error), "error");
+    if (background) throw error;
   } finally {
     if (id === profileRequest) toggleProfile(false);
   }
 }
 
 async function updateProfile(remove) {
-  if (profileVersion === null) return;
+  if (profileVersion === null || profileLocked || profileConflict) return;
   const id = ++profileRequest;
   const body = { version: profileVersion };
   try {
@@ -367,7 +403,9 @@ async function updateProfile(remove) {
     const user = await request("/users/me", { method:"PATCH", body:JSON.stringify(body) });
     if (id !== profileRequest) return;
     currentUser = user;
+    profileReadFailed = false;
     profileVersion = user.version;
+    savedAlias = user.display_name || "";
     byId("user-name").textContent = user.display_name || user.username;
     byId("profile-alias").value = user.display_name || "";
     if (remove || body.profile) {
@@ -384,8 +422,8 @@ async function updateProfile(remove) {
     showMessage("profile-message", remove ? "Согласие отозвано. Анкета удалена." : "Изменения сохранены.", "success");
   } catch (error) {
     if (id !== profileRequest) return;
-    if (error.status === 409) profileVersion = null;
-    showMessage("profile-message", error.status === 409 ? "Профиль изменён в другой сессии. Нажми «Загрузить заново»." : errorText(error), "error");
+    if (error.status === 409) flagProfileConflict();
+    else showMessage("profile-message", errorText(error), "error");
   } finally {
     if (id === profileRequest) toggleProfile(false);
   }
@@ -395,7 +433,10 @@ profileForm.addEventListener("submit", event => {
   event.preventDefault();
   updateProfile(false);
 });
-byId("profile-reload").addEventListener("click", loadProfile);
+byId("profile-reload").addEventListener("click", () => {
+  if (profileEdited() && !window.confirm("Заменить несохранённые правки профилем с сервера?")) return;
+  void loadProfile();
+});
 byId("profile-consent").addEventListener("change", event => {
   byId("profile-save").textContent = event.target.checked ? "Сохранить профиль" : "Сохранить псевдоним";
 });
@@ -687,6 +728,8 @@ const loadReminders = pagedList("reminders-list", "Напоминания", "/re
   });
 });
 let refreshSerial = 0;
+let offline = navigator.onLine === false;
+let clockReadSerial = 0;
 let resumeTimer;
 
 function validClockState(payload) {
@@ -735,8 +778,9 @@ function syncClockApplicationDate(previousToday = null) {
   }
 }
 
-async function readClock(session, generation) {
+async function readClock(session, generation, read = ++clockReadSerial) {
   const result = await request("/clock/me");
+  if (read !== clockReadSerial) return false;
   if (session !== accessToken || generation !== clockSessionGeneration) return false;
   const previousToday = clockState?.today || null;
   const next = validClockState(result);
@@ -751,17 +795,18 @@ async function loadClock() {
   if (!accessToken || clockBusy) return;
   const session = accessToken;
   const generation = clockSessionGeneration;
+  const read = ++clockReadSerial;
   showMessage("clock-message", "Загружаем учебную дату…");
   try {
-    if (await readClock(session, generation)) {
+    if (await readClock(session, generation, read)) {
       showMessage("clock-message", "Учебная дата загружена.", "success");
     }
   } catch (error) {
     if (session !== accessToken || generation !== clockSessionGeneration) return;
-    clockState = null;
-    renderClock();
-    byId("application-date-hint").textContent = "Учебная дата недоступна. Дата первого платежа не подставлена автоматически.";
+    if (read !== clockReadSerial) return;
+    if (!clockState) byId("application-date-hint").textContent = "Учебная дата недоступна. Дата первого платежа не подставлена автоматически.";
     showMessage("clock-message", errorText(error), "error");
+    throw error;
   }
 }
 
@@ -777,6 +822,7 @@ async function advanceClock(days) {
   const session = accessToken;
   const generation = clockSessionGeneration;
   const version = clockState.version;
+  clockReadSerial++;
   clockBusy = true;
   renderClock();
   showMessage("clock-message", "Переводим учебную дату…");
@@ -846,23 +892,35 @@ function scheduleResume() {
   resumeTimer = setTimeout(() => {
     if (!accessToken || document.hidden) return;
     void refreshWorkspace(true);
-    if (!byId("tg-pair").disabled && !byId("tg-unpair").disabled) void loadTelegram();
   }, 250);
 }
-window.addEventListener("online", scheduleResume);
+window.addEventListener("online", () => {
+  offline = false;
+  scheduleResume();
+});
 window.addEventListener("pageshow", event => { if (event.persisted) scheduleResume(); });
 document.addEventListener("visibilitychange", scheduleResume);
 window.addEventListener("offline", () => {
+  offline = true;
+  refreshSerial++;
   clearTimeout(resumeTimer);
   if (accessToken) syncNotice("Нет сети. Показаны последние данные. После подключения обновим их.");
 });
 
 async function refreshWorkspace(silent = false) {
+  if (!accessToken) return;
+  if (offline) {
+    syncNotice("Нет сети. После подключения обновим данные.");
+    return;
+  }
   const serial = ++refreshSerial;
-  const tasks = await Promise.allSettled([
+  const reads = [
+    loadProfile(true),
     loadClock(), loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
-  ]);
-  if (serial !== refreshSerial || !accessToken) return;
+  ];
+  if (!byId("tg-pair").disabled && !byId("tg-unpair").disabled) reads.push(loadTelegram(true));
+  const tasks = await Promise.allSettled(reads);
+  if (serial !== refreshSerial || offline || !accessToken) return;
   const failed = tasks.filter((item) => item.status === "rejected");
   if (failed.length) {
     const first = failed[0].reason;
@@ -970,9 +1028,8 @@ async function enterWorkspace(token) {
     currentUser = await request("/auth/me");
     showWorkspace();
     updateShortcut();
-    void loadTelegram();
     showMessage("auth-message", "");
-    await Promise.all([loadProfile(), refreshWorkspace()]);
+    await refreshWorkspace();
     if (accessToken !== token) return;
     const dateInput = document.querySelector('input[name="first_due_date"]');
     if (!dateInput.value && clockState) dateInput.value = defaultDueDate();
@@ -1048,13 +1105,14 @@ function renderTelegram(linked) {
     : "Для привязки открой приложение заново через /app в личном чате с ботом и войди с паролем.";
 }
 let linkSerial = 0;
-async function loadTelegram() {
+async function loadTelegram(reportFailure = false) {
   const serial = ++linkSerial;
   const session = accessToken;
   byId("tg-retry").disabled = true;
   try {
     const result = await request("/users/me/telegram");
-    if (serial !== linkSerial || session !== accessToken || typeof result.linked !== "boolean") return;
+    if (serial !== linkSerial || session !== accessToken) return;
+    if (typeof result.linked !== "boolean") throw new Error("Некорректный статус Telegram.");
     renderTelegram(result.linked);
   } catch (error) {
     if (serial !== linkSerial || session !== accessToken) return;
@@ -1070,6 +1128,7 @@ async function loadTelegram() {
     byId("tg-status").textContent = "Не удалось проверить привязку";
     byId("tg-hint").textContent = "Проверь соединение и повтори запрос.";
     byId("tg-retry").hidden = false;
+    if (reportFailure === true) throw error;
   } finally { if (serial === linkSerial) byId("tg-retry").disabled = false; }
 }
 byId("tg-retry").addEventListener("click", loadTelegram);
