@@ -119,7 +119,7 @@ function errorText(error) {
     return "Авторизация отключена на сервере. Настрой AUTH_JWT_SECRET (не менее 32 символов) в .env и перезапусти приложение.";
   }
   if (error.code === "INSUFFICIENT_FUNDS") return "Недостаточно средств. Сначала пополни виртуальный кошелёк.";
-  if (error.code === "OVERDUE_ACTIVE") return "Есть активный просроченный платёж. Новая покупка пока недоступна.";
+  if (error.code === "OVERDUE_ACTIVE") return "Сначала погаси просроченный платёж. До этого новая покупка недоступна.";
   if (error.code === "PROFILE_REQUIRED") return "Для расчёта нужен синтетический профиль.";
   if (error.status === 422) return error.message || "Проверь формат и значения полей.";
   if (error.status === 403) return "Недостаточно прав для этого действия.";
@@ -557,6 +557,7 @@ function offerAlternatives(card, limit, excludedId) {
 function renderDecision(data) {
   const card = byId("decision-card");
   card.replaceChildren();
+  card.dataset.applicationId = data.application?.application_id || "";
   const decision = data.decision || {};
   const approved = decision.status === "approved";
   card.append(node("span", "status-pill " + (approved ? "" : "declined"), approved ? "Заявка одобрена" : "Заявка отклонена"));
@@ -784,6 +785,10 @@ async function changePlanInterval(order, plan, form) {
       method: "PATCH",
       body: JSON.stringify({ interval_days: interval, version: plan.version })
     });
+    const card = byId("decision-card");
+    if (card.dataset.applicationId === order.application_id) {
+      card.replaceChildren(node("p", "empty-state", "Новый график доступен в разделе «Платежи»."));
+    }
     const refreshed = await refreshClockViews();
     showMessage("payment-message", refreshed
       ? "Интервал между платежами обновлён."
@@ -802,7 +807,7 @@ async function deleteApplication(order, button) {
     await request(`/underwriting/applications/${encodeURIComponent(order.application_id)}`, {
       method: "DELETE"
     });
-    if (button && byId("decision-card").contains(button)) {
+    if (byId("decision-card").dataset.applicationId === order.application_id) {
       byId("decision-card").replaceChildren(node("p", "empty-state", "Заявка удалена. Выбери товар и отправь новую."));
     }
     const refreshed = await refreshClockViews();

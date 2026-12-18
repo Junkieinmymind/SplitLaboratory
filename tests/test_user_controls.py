@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -205,6 +210,14 @@ def test_payment_interval_edit_reschedules_only_unpaid_installments(tmp_path) ->
             "pending",
             "pending",
         ]
+
+    snapshot = tmp_path / "offline.db"
+    with closing(sqlite3.connect(db)) as source, closing(sqlite3.connect(snapshot)) as dest:
+        source.backup(dest)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "check_schedule.py"
+    result = subprocess.run([sys.executable, script, snapshot], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.strip() == "orders=1 errors=0"
 
 
 def test_application_delete_rules_and_idempotency_replay(tmp_path) -> None:
