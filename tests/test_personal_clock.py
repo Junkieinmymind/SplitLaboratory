@@ -207,3 +207,30 @@ def test_calendar_http_boundaries(tmp_path, monkeypatch, start, step, end):
         }
         assert client.post(ADVANCE, headers=owner, json=command).status_code == 409
         assert client.get(CLOCK, headers=other).json() == {"today": start, "version": 1}
+
+
+def test_miniapp_explanation_and_invalid_date(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    answer = "Покупка на 8 000 ₽ одобрена, так как при остатке 45 000 ₽ ваш лимит составляет 10 100 ₽."
+    complete = Mock(return_value=answer)
+    monkeypatch.setattr(explanations, "settings",
+                        replace(explanations.settings, gigachat_credentials="offline-test"))
+    monkeypatch.setattr(explanations, "complete", complete)
+    with TestClient(_app(tmp_path / "example.sqlite3")) as client:
+        headers = _account(client, "explanation_owner")
+        today = client.get(CLOCK, headers=headers).json()["today"]
+        endpoint = "/api/v1/underwriting/applications"
+        body = {"profile": PROFILE, "product_id": "headphones", "first_due_date": "2000-01-01"}
+        assert client.post(endpoint, headers=headers, json=body).status_code == 422
+        complete.assert_not_called()
+        body["first_due_date"] = today
+        headers["Idempotency-Key"] = "clock-explanation-demo"
+        response = client.post(endpoint, headers=headers, json=body)
+        assert response.status_code == 201
+        result = response.json()
+        assert result["explanation_source"] == "llm"
+        assert result["explanation"] == answer
+        again = client.post(endpoint, headers=headers, json=body)
+        assert again.json()["decision"] == result["decision"]
+        complete.assert_called_once()

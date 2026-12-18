@@ -635,7 +635,6 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             history=history,
             requested_amount_minor=product.price_minor,
         ).to_dict()
-        explanation, explanation_mode = await explain_async(risk_decision)
         today = (await timeline.business_now(user.user_id)).date()
         if payload.first_due_date is None and today > date.max - timedelta(days=7):
             raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
@@ -645,6 +644,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         if first_due_date < today:
             raise _error(422, "VALIDATION_ERROR", "first_due_date cannot be in the past")
 
+        explanation, explanation_mode = await explain_async(risk_decision)
         try:
             bundle = await create_application_bundle(
                 user_id=user.user_id,
