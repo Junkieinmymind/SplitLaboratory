@@ -10,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from tortoise.transactions import in_transaction
 
 from splitlab.bnpl import split_amount_into_four
+from splitlab.custom_products import is_custom_product_owned_by
 from splitlab.money import format_money
 from splitlab.timeline import sync_schedule
 from splitlab.models import (
@@ -103,11 +104,15 @@ async def create_application_bundle(
                 return saved
 
         product = (
-            await Product.filter(product_id=product_id, is_active=True)
+            await Product.filter(product_id=product_id)
             .using_db(connection)
             .first()
         )
         if product is None or product.price_minor != price_minor:
+            raise ValueError("product_unavailable")
+        if not product.is_active and not is_custom_product_owned_by(
+            product.product_id, user_id
+        ):
             raise ValueError("product_unavailable")
 
         if consented_profile is not None:
@@ -274,6 +279,7 @@ async def create_application_bundle(
                     "payments_count": plan.payments_count,
                     "interval_days": plan.interval_days,
                     "first_due_date": plan.first_due_date.isoformat(),
+                    "version": plan.version,
                     "installments": installment_rows,
                 },
             }
@@ -300,6 +306,15 @@ async def create_application_bundle(
             "reasons": public_reasons,
             "explanation": explanation_text,
             "explanation_source": "llm" if source in {"gigachat", "llm"} else "template",
+            "product": {
+                "product_id": product.product_id,
+                "name": product.name,
+                "description": product.description,
+                "category": product.category,
+                "price": format_money(product.price_minor),
+                "is_active": product.is_active,
+                "version": product.version,
+            },
             "order": order_payload,
         }
         if replay:

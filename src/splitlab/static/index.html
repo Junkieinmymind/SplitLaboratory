@@ -210,6 +210,16 @@
         <div class="section-heading"><div><p class="eyebrow">02 / ВЫБЕРИ СЦЕНАРИЙ</p><h2>Учебный маркетплейс</h2></div><p>Выбери вымышленный товар, чтобы создать заявку на оплату частями.</p></div>
         <span id="catalog-message" role="status"></span>
         <div id="products" class="product-grid" aria-live="polite"><div class="loading-card">Загружаем каталог…</div></div>
+        <details class="surface custom-product-panel" id="custom-product-panel">
+          <summary>Добавить свой товар с любой ценой</summary>
+          <p class="small-muted">Свой товар виден только тебе и не попадает в общий каталог. Укажи вымышленное название и цену от 0.04 ₽.</p>
+          <form id="custom-product-form" class="custom-product-form" autocomplete="off">
+            <label>Название<input name="name" maxlength="160" placeholder="Например, Учебный набор" required></label>
+            <label>Цена, ₽<input name="price" type="number" min="0.04" max="999999999.99" step="0.01" placeholder="Например, 6500.00" required></label>
+            <button class="button button-dark" type="submit">Добавить товар</button>
+          </form>
+          <p id="custom-product-message" class="form-message" role="status" aria-live="polite"></p>
+        </details>
       </section>
 
       <section class="section application-section" id="application">
