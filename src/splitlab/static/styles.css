@@ -471,3 +471,16 @@ nav.data-row button:disabled { opacity:.55; cursor:default; }
   .clock-actions button { width:100%; min-width:0; }
   #clock-reset { grid-column:1/-1; }
 }
+
+@media (max-width: 380px) {
+  .topbar { gap:8px; padding-inline:12px; }
+  .demo-tag { white-space:normal; text-align:center; }
+  .hero { grid-template-columns:minmax(0,1fr); }
+  .hero-copy { min-width:0; overflow-wrap:anywhere; }
+  .hero h1 { font-size:clamp(30px,9vw,34px); }
+  .mini-schedule { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .workspace-heading, footer { flex-wrap:wrap; }
+  .auth-tabs { flex-wrap:wrap; }
+  .auth-form, .form-grid { grid-template-columns:minmax(0,1fr); }
+  .button { max-width:100%; overflow-wrap:anywhere; }
+}

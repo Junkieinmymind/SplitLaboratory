@@ -94,7 +94,8 @@ class Browser:
         })
         actual = self.js("return window.innerWidth")
         if actual != width:
-            raise AssertionError(f"viewport requested={width}, actual={actual}")
+            offenders = self.js("return [...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>arguments[0]+1).slice(0,8).map(e=>[e.tagName,e.id,e.className.toString()])", [width])
+            raise AssertionError(f"viewport requested={width}, actual={actual}, overflow={offenders}")
 
     def navigate(self, url: str) -> None:
         self.call(self.base + "/url", {"url": url})
