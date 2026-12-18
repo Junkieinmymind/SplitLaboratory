@@ -174,6 +174,7 @@ def test_browser():
         js("q('#installments-list button').click()")
         wait("document.querySelectorAll('#installments-list button').length===" + str(remaining))
         wait("document.querySelectorAll('#transactions-list .data-row').length===" + str(5 - remaining))
+    wait("q('#decision-card .danger-action') && q('#decision-card .danger-action').disabled")
     wait("q('#wallet-balance').textContent.trim().startsWith('0,00')")
     wait("q('#payment-message').textContent.includes('Платёж обработан')")
     wait("!q('#application-form button[type=submit]').disabled")
@@ -208,6 +209,13 @@ def test_browser():
     js("""
        q('#orders-list .inline-editor').open = true;
        q('#orders-list [name=interval_days]').value='14';
+       q('.installment-archive').open=true;
+       window.refreshedDraft=false;
+       refreshWorkspace(true).then(()=>{window.refreshedDraft=true});
+    """)
+    wait("window.refreshedDraft")
+    assert js("return q('.installment-archive').open && q('#orders-list .inline-editor').open && q('#orders-list [name=interval_days]').value==='14'")
+    js("""
        q('#orders-list .inline-form button').click();
     """)
     wait("q('#orders-list').textContent.includes('интервал 14 дн.')")

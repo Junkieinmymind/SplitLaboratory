@@ -79,6 +79,10 @@
       </div>
       <div class="auth-layout">
         <div class="surface auth-card">
+          <div id="session-recovery" hidden>
+            <button type="button" class="button button-dark" id="session-retry">Повторить вход</button>
+            <button type="button" class="button button-light" id="session-forget">Забыть сеанс</button>
+          </div>
           <button type="button" class="button button-dark" id="tg-login" hidden>Войти через Telegram</button>
           <p id="tg-login-hint" class="small-muted" hidden>Если Telegram привязан, нажми «Войти через Telegram», чтобы открыть прежний аккаунт. Впервые здесь? Зарегистрируйся и привяжи Telegram в профиле.</p>
           <div class="auth-tabs" role="tablist" aria-label="Авторизация">

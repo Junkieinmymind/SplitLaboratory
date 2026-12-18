@@ -370,3 +370,61 @@ def test_overdue_cannot_be_erased_or_postponed(tmp_path):
         assert removal.status_code == 409
         quote = client.post("/api/v1/underwriting/me/limit", headers=headers, json=PROFILE)
         assert quote.json()["blocked_by_overdue"]
+
+
+def test_completed_plan_keeps_last_edited_interval(tmp_path):
+    with TestClient(create_app(tmp_path / "archive.db", auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "archive_owner")
+        root = "/api/v1/"
+        plan = client.post(root + "underwriting/applications", headers=headers, json={
+            "product_id": "headphones", "profile": PROFILE,
+        }).json()["order"]["payment_plan"]
+        path = root + "payment-plans/" + plan["plan_id"]
+        client.post(root + "wallets/me/topup", headers=headers, json={
+            "amount": "8000.00", "idempotency_key": "archive-topup",
+        }).raise_for_status()
+        for i, item in enumerate(plan["installments"]):
+            if i == 2:
+                edited = client.patch(path + "/interval", headers=headers, json={
+                    "interval_days": 14, "version": plan["version"],
+                }).json()
+                assert edited["interval_days"] == 14
+            client.post(root + f"installments/{item['installment_id']}/pay",
+                        headers=headers | {"Idempotency-Key": f"archive-{i}"}).raise_for_status()
+        detail = client.get(path, headers=headers).json()
+        assert detail["status"] == "completed"
+        assert detail["interval_days"] == 14
+        assert client.get(root + "payment-plans", headers=headers).json()["items"] == [detail]
+        assert client.get(root + "orders", headers=headers).json()["items"][0]["payment_plan"]["interval_days"] == 14
+
+
+def test_history_queries_are_batched_and_match_detail(tmp_path, monkeypatch):
+    from tortoise.backends.sqlite.client import SqliteClient
+
+    queries = []
+    original = SqliteClient.execute_query
+
+    async def record(self, query, *args, **kwargs):
+        if query.startswith("SELECT"):
+            queries.append(query)
+        return await original(self, query, *args, **kwargs)
+
+    monkeypatch.setattr(SqliteClient, "execute_query", record)
+    with TestClient(create_app(tmp_path / "history.db", auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "history_owner")
+        for product in ("headphones", "monitor", "headphones", "headphones"):
+            client.post("/api/v1/underwriting/applications", headers=headers,
+                        json={"product_id": product, "profile": PROFILE}).raise_for_status()
+        for route, key in (("orders", "order_id"), ("payment-plans", "plan_id"),
+                           ("underwriting/applications", "application")):
+            path = "/api/v1/" + route
+            queries.clear()
+            first = client.get(path, params={"page_size": 1}, headers=headers).json()["items"]
+            one = len(queries)
+            queries.clear()
+            rows = client.get(path, headers=headers).json()["items"]
+            assert len(rows) >= 3 and rows[:1] == first
+            assert 0 < len(queries) <= one
+            for row in rows:
+                identifier = row[key]["application_id"] if key == "application" else row[key]
+                assert row == client.get(path + "/" + identifier, headers=headers).json()

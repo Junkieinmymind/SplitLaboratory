@@ -205,6 +205,7 @@ function clearSession() {
   byId("wallet-balance").textContent = "—";
   byId("user-name").textContent = "";
   for (const id of ["wallet-message", "application-message"]) showMessage(id, "");
+  delete byId("decision-card").dataset.applicationId;
   byId("decision-card").replaceChildren(node("p", "empty-state", "Войди, чтобы продолжить."));
   byId("selected-product-id").value = "";
   delete byId("selected-product-id").dataset.price;
@@ -593,9 +594,10 @@ function renderDecision(data) {
   }
   if (data.order && data.order.payment_plan) {
     const planTitle = node("h3", "plan-title", "График из четырёх платежей");
+    planTitle.dataset.version = String(data.order.payment_plan.version || 1);
     card.append(planTitle);
     data.order.payment_plan.installments.forEach((item) => {
-      const row = node("div", "metric-row");
+      const row = node("div", "metric-row plan-row");
       row.append(node("span", "", "Платёж " + item.sequence_no + " · " + formatDateRu(item.due_date)));
       row.append(node("b", "", rubles(item.amount)));
       card.append(row);
@@ -785,6 +787,7 @@ async function changePlanInterval(order, plan, form) {
       method: "PATCH",
       body: JSON.stringify({ interval_days: interval, version: plan.version })
     });
+    input.defaultValue = String(interval);
     const card = byId("decision-card");
     if (card.dataset.applicationId === order.application_id) {
       card.replaceChildren(node("p", "empty-state", "Новый график доступен в разделе «Платежи»."));
@@ -823,6 +826,30 @@ async function deleteApplication(order, button) {
 }
 const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (result) => {
   const container = byId("orders-list");
+  const card = byId("decision-card");
+  const title = card.querySelector(".plan-title");
+  const current = result.items?.find(row => row.application_id === card.dataset.applicationId);
+  if (title && current?.payment_plan) {
+    const plan = current.payment_plan;
+    const remove = card.querySelector(".danger-action");
+    if (remove && plan.installments.some(x => ["paid", "paid_late"].includes(x.status))) {
+      remove.disabled = true;
+      remove.textContent = "Удалить нельзя: есть оплаты";
+    }
+    if (String(plan.version) !== title.dataset.version) {
+      title.textContent = "Актуальный график доступен в разделе «Платежи»";
+      for (const row of card.querySelectorAll(".plan-row")) row.remove();
+    }
+  } else if (title && !current && result.total === result.items?.length) {
+    card.replaceChildren(node("p", "empty-state", "Заказ больше не доступен. Обнови данные перед новой заявкой."));
+  }
+  const edits = new Map();
+  for (const editor of container.querySelectorAll(".inline-editor")) {
+    const input = editor.querySelector("input");
+    if (editor.open || input.value !== input.defaultValue) {
+      edits.set(editor.dataset.plan, {value: input.value, initial: input.defaultValue, open: editor.open});
+    }
+  }
   container.replaceChildren();
   if (!result.items || !result.items.length) {
     emptyState(container, "Покупок пока нет. Одобренная заявка создаст заказ и график.");
@@ -855,7 +882,18 @@ const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (r
       input.max = "365";
       input.step = "1";
       input.required = true;
-      input.value = String(plan.interval_days);
+      editor.dataset.plan = plan.plan_id;
+      input.defaultValue = String(plan.interval_days);
+      const edit = edits.get(plan.plan_id);
+      if (edit) {
+        editor.open = edit.open;
+        if (edit.value !== edit.initial) {
+          input.value = edit.value;
+          if (edit.initial !== input.defaultValue && edit.value !== input.defaultValue) {
+            editor.append(node("p", "small-muted", "График изменён в другом окне. Проверь новый интервал перед сохранением."));
+          }
+        }
+      }
       input.setAttribute("aria-label", "Интервал между платежами в днях");
       const save = node("button", "small-action", "Сохранить");
       save.type = "submit";
@@ -883,6 +921,7 @@ const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (r
 });
 const loadInstallments = pagedList("installments-list", "Платежи", "/installments", 100, (result) => {
   const container = byId("installments-list");
+  const archiveOpen = !!container.querySelector(".installment-archive[open]");
   container.replaceChildren();
   if (!result.items || !result.items.length) {
     emptyState(container, "Платежей пока нет. Сначала оформи одобренную учебную покупку.");
@@ -914,6 +953,7 @@ const loadInstallments = pagedList("installments-list", "Платежи", "/inst
   }
   if (archived.length) {
     const archive = node("details", "installment-archive");
+    archive.open = archiveOpen;
     archive.append(node("summary", "", "Архив оплаченных · " + archived.length));
     const list = node("div", "archive-list");
     archived.forEach(item => list.append(renderRow(item)));
@@ -1296,10 +1336,32 @@ async function payInstallment(item, button) {
   }
   if (session === accessToken) byId("payment-message").scrollIntoView({block:"nearest"});
 }
-async function enterWorkspace(token) {
-  rememberToken(token);
+async function enterWorkspace(token, restoring = false) {
+  if (!restoring) rememberToken(null);
+  // Validate before enabling background reads or replacing the current user.
+  const auth = byId("auth-section");
+  auth.inert = true;
+  byId("session-recovery").hidden = true;
+  showMessage("auth-message", "Проверяем вход…");
   try {
-    currentUser = await request("/auth/me");
+    currentUser = await request("/auth/me", {headers: {Authorization: "Bearer " + token}});
+  } catch (error) {
+    if (error.code === "OLD_SESSION") return;
+    if (error.status === 401 || error.status === 403) {
+      // A stale tab token must not consume a fresh Telegram launch.
+      rememberToken(null);
+      showAuth("Сессия завершилась. Войди снова.");
+    } else {
+      showAuth("Не удалось проверить вход. Проверь соединение и повтори попытку.");
+      byId("session-recovery").hidden = !readStoredToken();
+    }
+    return;
+  } finally {
+    auth.inert = false;
+  }
+  rememberToken(token);
+  byId("login-form").reset();
+  try {
     showWorkspace();
     updateShortcut();
     showMessage("auth-message", "");
@@ -1731,9 +1793,16 @@ function defaultDueDate() {
   return clockState ? addCalendarDays(clockState.today, 7) : "";
 }
 setAuthMode("login");
-const storedToken = readStoredToken();
-if (storedToken) {
-  void enterWorkspace(storedToken);
-} else {
+function restoreSession() {
+  const token = readStoredToken();
+  if (token) return enterWorkspace(token, true);
+  byId("session-recovery").hidden = true;
   showAuth();
 }
+byId("session-retry").addEventListener("click", restoreSession);
+byId("session-forget").addEventListener("click", () => {
+  rememberToken(null);
+  byId("session-recovery").hidden = true;
+  showAuth();
+});
+void restoreSession();

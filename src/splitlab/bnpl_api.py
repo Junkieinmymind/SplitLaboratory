@@ -22,6 +22,7 @@ from splitlab.bnpl import (
     get_payment_plan_for_user,
     get_wallet,
     pay_installment,
+    payment_plan_payload,
     top_up_wallet,
 )
 from splitlab.config import settings
@@ -124,14 +125,33 @@ def _installment_payload(item: Installment) -> dict[str, Any]:
     }
 
 
-async def _order_payload(order: Order) -> dict[str, Any]:
-    product = await Product.filter(product_id=order.product_id).first()
-    plan = await PaymentPlan.filter(order_id=order.order_id).first()
-    installments = (
-        await Installment.filter(plan_id=plan.plan_id).order_by("sequence_no")
-        if plan is not None
-        else []
-    )
+async def _group_installments(plans: list[PaymentPlan]) -> dict[str, list[Installment]]:
+    groups: dict[str, list[Installment]] = {plan.plan_id: [] for plan in plans}
+    if groups:
+        for item in await Installment.filter(plan_id__in=list(groups)).order_by("sequence_no"):
+            groups[item.plan_id].append(item)
+    return groups
+
+
+async def _order_payloads(orders: list[Order]) -> list[dict[str, Any]]:
+    """Load related records once per page of user-scoped orders."""
+    if not orders:
+        return []
+    products = await Product.filter(product_id__in={row.product_id for row in orders})
+    by_product = {p.product_id: p for p in products}
+    plans = await PaymentPlan.filter(order_id__in=[row.order_id for row in orders])
+    by_order = {plan.order_id: plan for plan in plans}
+    groups = await _group_installments(plans)
+    results = []
+    for order in orders:
+        plan = by_order.get(order.order_id)
+        results.append(_order_payload(order, by_product.get(order.product_id), plan,
+                                      groups[plan.plan_id] if plan else []))
+    return results
+
+
+def _order_payload(order: Order, product: Product | None, plan: PaymentPlan | None,
+                   installments: list[Installment]) -> dict[str, Any]:
     return {
         "order_id": order.order_id,
         "application_id": order.application_id,
@@ -156,11 +176,20 @@ async def _order_payload(order: Order) -> dict[str, Any]:
     }
 
 
-async def _application_payload(application: UnderwritingApplication) -> dict[str, Any]:
-    decision = await UnderwritingDecision.filter(
-        application_id=application.application_id
-    ).first()
-    order = await Order.filter(application_id=application.application_id).first()
+async def _application_payloads(rows: list[UnderwritingApplication]) -> list[dict[str, Any]]:
+    if not rows:
+        return []
+    ids = [row.application_id for row in rows]
+    decisions = await UnderwritingDecision.filter(application_id__in=ids)
+    by_id = {item.application_id: item for item in decisions}
+    orders = await Order.filter(application_id__in=ids)
+    by_application = {item["application_id"]: item for item in await _order_payloads(orders)}
+    return [_application_payload(row, by_id.get(row.application_id),
+                                 by_application.get(row.application_id)) for row in rows]
+
+
+def _application_payload(application: UnderwritingApplication, decision: UnderwritingDecision | None,
+                         order: dict[str, Any] | None) -> dict[str, Any]:
     return {
         "application": {
             "application_id": application.application_id,
@@ -197,7 +226,7 @@ async def _application_payload(application: UnderwritingApplication) -> dict[str
             if decision is not None
             else None
         ),
-        "order": await _order_payload(order) if order is not None else None,
+        "order": order,
     }
 
 
@@ -790,7 +819,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             .limit(page_size)
         )
         return {
-            "items": [await _application_payload(row) for row in rows],
+            "items": await _application_payloads(rows),
             "page": page,
             "page_size": page_size,
             "total": total,
@@ -807,7 +836,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         ).first()
         if application is None:
             raise _error(404, "NOT_FOUND", "Application not found")
-        return await _application_payload(application)
+        return (await _application_payloads([application]))[0]
 
     @router.delete("/underwriting/applications/{application_id}")
     async def delete_application(
@@ -914,7 +943,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             .limit(page_size)
         )
         return {
-            "items": [await _order_payload(row) for row in rows],
+            "items": await _order_payloads(rows),
             "page": page,
             "page_size": page_size,
             "total": total,
@@ -928,13 +957,16 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         order = await Order.filter(order_id=order_id, user_id=user.user_id).first()
         if order is None:
             raise _error(404, "NOT_FOUND", "Order not found")
-        return await _order_payload(order)
+        return (await _order_payloads([order]))[0]
 
     async def _owned_plan_response(plan_id: str, user_id: str):
         try:
             plan = await get_payment_plan_for_user(plan_id, user_id)
         except ResourceNotFound as exc:
             raise _error(404, "NOT_FOUND", str(exc)) from exc
+        return _plan_response(plan)
+
+    def _plan_response(plan: dict[str, Any]):
         return {
             "plan_id": plan["plan_id"],
             "order_id": plan["order_id"],
@@ -970,9 +1002,10 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
+        groups = await _group_installments(rows)
         return {
             "items": [
-                await _owned_plan_response(row.plan_id, user.user_id) for row in rows
+                _plan_response(payment_plan_payload(row, groups[row.plan_id])) for row in rows
             ],
             "page": page,
             "page_size": page_size,
