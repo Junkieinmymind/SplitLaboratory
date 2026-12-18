@@ -45,7 +45,6 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
     assert "@media(max-width:560px)" in styles.text
 
 
-
 def test_personal_clock_frontend_contract_is_exposed(tmp_path) -> None:
     with TestClient(create_app(tmp_path / "clock-frontend.sqlite3")) as client:
         page = client.get("/")
@@ -58,10 +57,13 @@ def test_personal_clock_frontend_contract_is_exposed(tmp_path) -> None:
     assert 'id="clock-advance-week"' in page.text
     assert 'id="clock-message"' in page.text
     assert 'id="application-date-hint"' in page.text
+    assert 'name="first_due_date"' in page.text
+    assert 'type="date" required' in page.text
     assert script.status_code == 200
     assert 'request("/clock/me")' in script.text
     assert 'request("/clock/me/advance"' in script.text
-    assert 'JSON.stringify({ days, version })' in script.text
-    assert 'error.status === 409' in script.text
-    assert 'loadInstallments(1), loadReminders(1)' in script.text
-    assert 'clockBusy || !clockState' in script.text
+    assert "JSON.stringify({ days, version })" in script.text
+    assert "error.status === 409" in script.text
+    assert "loadInstallments(1), loadReminders(1)" in script.text
+    assert "clockBusy || !clockState" in script.text
+    assert 'return clockState ? addCalendarDays(clockState.today, 7) : "";' in script.text
