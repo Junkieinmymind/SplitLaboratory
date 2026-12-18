@@ -1,6 +1,6 @@
 # SplitLab — текущее состояние проекта
 
-> 19 декабря 2026 г. В main вошли синхронизация профилей #78 и личные товары, изменение интервала, удаление заявок до оплаты и архив #81. Персональные часы интегрированы. Сеанс вкладки проверяется при перезагрузке. Статус production сверяйте по SHA Railway и отпечатку интерфейса.
+> 19 декабря 2026 г. В #86 исправлены восстановление сеанса, чтение истории и отображение последнего интервала. [Проверки релиза](../QA_E2E_REPORT.md). В main вошли синхронизация профилей #78 и личные товары, изменение интервала, удаление заявок до оплаты и архив #81. Персональные часы интегрированы. Сеанс вкладки проверяется при перезагрузке. Статус production сверяйте по SHA Railway и отпечатку интерфейса.
 
 > 18 декабря 2026 г. Ветка интеграции включает персональные часы #38–#40, окно напоминаний #4, тесты сохранности операций #2 и проверки #45, #47, #48, #50. Статус production подтверждается только SHA деплоя. Для старых баз см. [порядок перехода](../SQLITE_V1.md). Без ключа GigaChat доступны шаблоны.
 
@@ -56,13 +56,13 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 - PR #27 merged 13.12.2026: protected `/api/v1` routes for wallet/ledger/top-up, catalog, limit/applications, orders/plans/installments, payments and reminder reads are now in main.
 - Auth C1 is implemented in main after PR #25: its routes provide DB-backed identity/roles. Domain routes must use this dependency rather than trusting client-supplied `user_id`.
 - `/api/v1` uses integer kopecks and canonical money strings with two decimals; calculate_limit_minor implements the approved minor-unit formula. Legacy calculate_limit and `/api/assess` remain unchanged in whole RUB.
-- C2 opt-in and C5 active-overdue gate are implemented in PR #27: no profile storage without consent; revocation deletes demo_profiles. C5 reads only trusted status overdue and never infers it from due_date. Virtual clocks, auto-debit and fees are not implemented.
+- C2 opt-in and C5 active-overdue gate are implemented in PR #27: no profile storage without consent; revocation deletes demo_profiles. C5 reads only trusted status overdue and never infers it from due_date. Personal clocks are implemented. Automatic debits and fees are not supported.
 - Схема создаётся аддитивно через Tortoise `generate_schemas=True`; версионируемый migration workflow для последующих изменений ещё нужен.
 - Реальные деньги, банковские и платёжные интеграции отсутствуют. Все balances/top-ups/payments — учебные виртуальные операции.
 
 ## 4. AI-агенты внутри продукта
 
-В main есть Underwriter и Explainer, а Reminder Agent core и persistence добавлены PR #20/#23. PR #27 добавил owner-scoped GET /api/v1/reminders и GET /api/v1/reminders/{id}; PR #28 показывает сохранённые reminder drafts в UI. Public generation trigger, scheduler и фоновая доставка Telegram не реализованы и не изображаются как работающие.
+В main есть Underwriter и Explainer, а Reminder Agent core и persistence добавлены PR #20/#23. PR #27 добавил owner-scoped GET /api/v1/reminders и GET /api/v1/reminders/{id}; PR #28 показывает сохранённые reminder drafts в UI. Сроки сверяет timeline.py. В совместном режиме бот доставляет уведомления по подписке /notify после привязки. После перезапуска подписку включают заново.
 
 ## 5. Стек и инструменты
 
@@ -115,7 +115,7 @@ SplitLab — учебный BNPL-прототип по кейсу «Купи с�
 
 ## 9. Известные ограничения и незакрытые пробелы
 
-- API сверяет активные графики по UTC. Доставка в Telegram доступна по подписке в совместном режиме. Персональное управление датой остаётся в #41.
+- Для сверки графика используется персональная учебная дата. Сброс к UTC не отменяет оплату и наступившую просрочку.
 - Доменные таблицы/сервисы для virtual wallets, top-ups, orders, plans, installments, payments и ledger находятся в main после PR #21; C1 Auth — после PR #25; protected BNPL API v1 — после PR #27; authenticated UI — после PR #28. API E2E и Docker persistence checks интегрированы PR #29. В #42 добавлена проверка Chrome через WebDriver с настоящим API.
 - В `main` 50 expected labels frozen, добавлены 9 boundary cases, evaluator сравнивает фактические ответы с эталоном; генератор больше не вызывает `calculate_limit`. CI подтвердил 59/59 rule-conformance.
 - Формула лимита — учебная эвристика, не банковская политика.
