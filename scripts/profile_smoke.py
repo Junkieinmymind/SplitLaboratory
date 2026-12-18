@@ -1,5 +1,6 @@
 """Exercise the actual profile UI in Chrome against deterministic offline responses."""
 
+import re
 from pathlib import Path
 from shutil import which
 from subprocess import run
@@ -327,7 +328,7 @@ def main():
                       "--window-size=375,812", f"--user-data-dir={folder}/chrome",
                       "--disable-dev-shm-usage", "--no-first-run", "--dump-dom", path.as_uri()],
                      capture_output=True, text=True, timeout=60, check=True)
-        if "<body>PROFILE_OK" not in result.stdout:
+        if not re.search(r"<body\b[^>]*>\s*PROFILE_OK\s*</body>", result.stdout):
             raise SystemExit("Profile smoke failed: " + result.stdout[-240:])
         print("Profile and pagination smoke passed with mocked API")
 

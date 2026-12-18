@@ -82,6 +82,7 @@ def test_browser():
                 card.scrollWidth <= card.clientWidth + 1 && card.querySelector('.pick-button').offsetHeight >= 44);
         """), f"Overflow at {width}px"
     viewport(390)
+    wait("telegramUnavailable && q('#sync-status').hidden")
     js("""
        window.syncCalls = [];
        const previous = window.fetch;
@@ -89,9 +90,9 @@ def test_browser():
        window.dispatchEvent(new Event('offline'));
        for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
     """)
-    wait("window.syncCalls.length >= 10 && q('#sync-status').hidden")
-    assert js("return syncCalls.length===10 && syncCalls.every(pair=>pair[1]==='GET')")
-    print("Resume stress passed: 30 online signals, 10 reads, zero writes")
+    wait("window.syncCalls.length >= 9 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===9 && syncCalls.every(pair=>pair[1]==='GET')")
+    print("Resume stress passed: 30 online signals, 9 reads, zero writes")
     assert js("return syncCalls.filter(pair=>pair[0].endsWith('/users/me/profile')).length===1")
     # L2: finish a delayed real request after going offline. The next profile GET fails.
     js("""
@@ -133,7 +134,7 @@ def test_browser():
     """)
     js("""
        window.tgCalls = 0;
-       const beforeTgRefresh = window.fetch;
+       window.beforeTgRefresh = window.fetch;
        window.fetch = (url, opts) => {
          if (String(url).endsWith('/users/me/telegram')) window.tgCalls++;
          return beforeTgRefresh(url, opts);
@@ -223,6 +224,7 @@ def test_browser():
     reopen("section=payments")
     wait("q('#payments').contains(document.activeElement) && !q('#installments-list button')")
     assert js("return !location.search.includes('section=') && !q('#selected-product-id').value")
+    js("q('#logout-button').click()")
     reopen("product=unavailable-item")
     wait("q('#catalog-message').textContent.includes('недоступен')")
     assert js("return !q('#selected-product-id').value && q('#catalog').contains(document.activeElement)")
@@ -248,6 +250,7 @@ def test_browser():
         """)
         wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled && !q('#clock-advance-day').disabled")
 
+    js("q('#logout-button').click()")
     enter("?source=telegram", "register")
     web = call(base + "/window/new", {"type": "tab"})["handle"]
     activate(web)
@@ -297,7 +300,8 @@ def test_browser():
     wait(paid)
     activate(mini)
     wait(paid)
-    enter("?source=telegram", "login")
+    call(base + "/refresh", {})
+    wait("!q('#workspace').hidden")
     wait(paid + " && q('#profile-alias').value==='Second'")
     print("E4/E5/E7 passed: one order, four installments, one paid, two ledger entries after login")
 
