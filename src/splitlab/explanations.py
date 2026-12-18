@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 
 from splitlab.config import settings
@@ -75,10 +76,12 @@ def _explain(template: str) -> tuple[str, str]:
         )
         text = complete(prompt, settings)
         if not isinstance(text, str):
+            logging.getLogger(__name__).warning("GigaChat fallback: unavailable text")
             return template, "template_fallback"
         text = text.strip()
         if _matches_template(text, template):
             return text, "gigachat"
+        logging.getLogger(__name__).warning("GigaChat fallback: rejected wording or amounts")
     except Exception:
         # Keep the application available during SDK or network failures.
         pass
@@ -116,4 +119,5 @@ async def explain_async(decision, *, timeout=4.0):
         async with asyncio.timeout(timeout):
             return await asyncio.to_thread(_explain, template)
     except TimeoutError:
+        logging.getLogger(__name__).warning("GigaChat fallback: deadline exceeded")
         return template, "template_fallback"
