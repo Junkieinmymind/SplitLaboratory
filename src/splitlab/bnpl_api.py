@@ -45,6 +45,7 @@ from splitlab.models import (
 )
 from splitlab.schemas import (
     ClockAdvanceRequest,
+    ClockResetRequest,
     ClockResponse,
     ProductCreateRequest,
     ProductResponse,
@@ -74,7 +75,9 @@ CATALOG_CATEGORIES = {"Электроника", "Аксессуары", "Обу�
 
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail=code)
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}
+    )
 
 
 def _parse_query_money(value: str, field_name: str) -> int:
@@ -258,6 +261,29 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             if clock.today > date.max - timedelta(days=payload.days):
                 raise HTTPException(status_code=422, detail="VALIDATION_ERROR")
             today = clock.today + timedelta(days=payload.days)
+            version = clock.version + 1
+            changed = await current.using_db(connection).update(
+                today=today, version=version, updated_at=datetime.now(UTC)
+            )
+            if changed != 1:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            await timeline.sync_schedule(
+                user.user_id, connection, now=datetime.combine(today, time.min, tzinfo=UTC)
+            )
+        return ClockResponse(today=today, version=version)
+
+    @router.post("/clock/me/reset", response_model=ClockResponse)
+    async def reset_clock(
+        payload: ClockResetRequest, user: User = Depends(current_user_dependency)
+    ):
+        async with in_transaction() as connection:
+            if not await timeline.clock_available(connection):
+                raise HTTPException(status_code=503, detail="CLOCK_MIGRATION_REQUIRED")
+            current = PersonalClock.filter(user_id=user.user_id, version=payload.version)
+            clock = await current.using_db(connection).first()
+            if clock is None:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            today = datetime.now(UTC).date()
             version = clock.version + 1
             changed = await current.using_db(connection).update(
                 today=today, version=version, updated_at=datetime.now(UTC)
@@ -988,7 +1014,8 @@ async def seed_catalogue() -> None:
             await Product.create(
                 product_id=source["id"],
                 name=source["name"],
-                description="Вымышленный товар для учебной демонстрации.",
+                description=source.get("description")
+                or "Вымышленный товар для учебной демонстрации.",
                 category=source["category"],
                 price_minor=int(source["price"]) * 100,
                 is_active=True,

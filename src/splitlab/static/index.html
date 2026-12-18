@@ -39,6 +39,7 @@
     </symbol>
     <symbol id="art-box" viewBox="0 0 64 64"><path d="M6 18 32 6l26 12v28L32 58 6 46zM6 18l26 12 26-12M32 30v28M19 12l26 12"/></symbol>
   </svg>
+  <a class="skip-link" href="#main-content">Перейти к содержимому</a>
   <header class="topbar">
     <a class="brand" href="/" aria-label="SplitLab — на главную"><span class="brand-mark">S</span> SplitLab</a>
     <nav aria-label="Основная навигация">
@@ -49,7 +50,7 @@
     <span class="demo-tag">УЧЕБНЫЙ РЕЖИМ</span>
   </header>
 
-  <main>
+  <main id="main-content" tabindex="-1">
     <section class="hero">
       <div class="hero-copy">
         <p class="eyebrow">BUY NOW · PAY LATER · LEARN</p>
@@ -73,24 +74,24 @@
 
     <section class="auth-section" id="auth-section">
       <div class="section-heading">
-        <div><p class="eyebrow">НАЧНИ СЕЙЧАС</p><h2>Вход в SplitLab</h2></div>
-        <p>Уже пользовался SplitLab? Войди в тот же аккаунт, чтобы увидеть баланс и покупки. После закрытия приложения может понадобиться повторный вход.</p>
+        <div><p class="eyebrow">НАЧНИ СЕЙЧАС</p><h2 id="auth-title">Вход в SplitLab</h2></div>
+        <p id="auth-intro">Уже пользовался SplitLab? Войди в тот же аккаунт, чтобы увидеть баланс и покупки. Вход сохраняется в этой вкладке до выхода или закрытия.</p>
       </div>
       <div class="auth-layout">
         <div class="surface auth-card">
           <button type="button" class="button button-dark" id="tg-login" hidden>Войти через Telegram</button>
           <p id="tg-login-hint" class="small-muted" hidden>Если Telegram привязан, нажми «Войти через Telegram», чтобы открыть прежний аккаунт. Впервые здесь? Зарегистрируйся и привяжи Telegram в профиле.</p>
           <div class="auth-tabs" role="tablist" aria-label="Авторизация">
-            <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true">Войти</button>
-            <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false">Регистрация</button>
+            <button type="button" class="auth-tab active" id="show-login" role="tab" aria-selected="true" aria-controls="login-form" tabindex="0">Войти</button>
+            <button type="button" class="auth-tab" id="show-register" role="tab" aria-selected="false" aria-controls="register-form" tabindex="-1">Регистрация</button>
           </div>
-          <form id="login-form" class="auth-form">
+          <form id="login-form" class="auth-form" role="tabpanel" aria-labelledby="show-login">
             <label>Имя пользователя<input name="username" autocomplete="username" minlength="3" maxlength="64" required></label>
             <label>Пароль<input name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required></label>
             <button class="button button-dark" type="submit">Войти <span>→</span></button>
           </form>
-          <form id="register-form" class="auth-form" hidden>
-            <label>Имя пользователя<input name="username" autocomplete="username" minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]{3,64}" required><small>3–64 символа: латинские буквы, цифры, точка, дефис или подчёркивание.</small></label>
+          <form id="register-form" class="auth-form" role="tabpanel" aria-labelledby="show-register" hidden>
+            <label>Имя пользователя<input name="username" autocomplete="username" minlength="3" maxlength="64" pattern="[A-Za-z0-9._\-]{3,64}" required><small>3–64 символа: латинские буквы, цифры, точка, дефис или подчёркивание.</small></label>
             <label>Отображаемое имя<input name="display_name" autocomplete="name" maxlength="80"></label>
             <label>Пароль<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Не менее 12 символов.</small></label>
             <button class="button button-dark" type="submit">Создать аккаунт <span>→</span></button>
@@ -136,24 +137,25 @@
           <p class="eyebrow">УЧЕБНЫЙ КАЛЕНДАРЬ</p>
           <h3 id="clock-title">Текущая учебная дата</h3>
           <p id="clock-date" class="clock-date" aria-live="polite">—</p>
-          <p class="small-muted">Перевод даты пересчитывает сроки и напоминания на сервере. Реальное системное время не меняется.</p>
+          <p class="small-muted">Перевод даты пересчитывает сроки и напоминания на сервере. Реальное системное время не меняется. Сброс возвращает текущую дату UTC; уже наступившие сроки и статусы оплаты не откатываются.</p>
         </div>
         <div class="clock-actions" aria-label="Изменить учебную дату">
           <button type="button" class="button button-light" id="clock-advance-day" disabled>+1 день</button>
           <button type="button" class="button button-dark" id="clock-advance-week" disabled>+7 дней</button>
+          <button type="button" class="button button-light" id="clock-reset" disabled>Сбросить к текущей дате</button>
         </div>
         <p id="clock-message" class="form-message clock-message" role="status" aria-live="polite"></p>
       </section>
 
       <details class="surface profile-panel" id="profile-panel">
         <summary>Мой профиль · <span id="profile-state">Загрузка…</span></summary>
-        <p class="small-muted">Только вымышленные данные. Профиль можно не сохранять и каждый раз заполнять заявку заново.</p>
+        <p class="small-muted">Только вымышленные данные. Эти три суммы относятся к отдельной анкете для сохранения по согласию; поля текущей заявки находятся ниже. Кнопка «Подставить в заявку» перенесёт значения. Профиль можно не сохранять и каждый раз заполнять заявку заново.</p>
         <form id="profile-form" autocomplete="off">
           <label>Псевдоним<input id="profile-alias" maxlength="80" placeholder="Как к тебе обращаться"></label>
           <div class="profile-fields">
-            <label>Доход в месяц, ₽<input name="income" type="number" min="0" max="999999999.99" step="0.01"></label>
-            <label>Расходы в месяц, ₽<input name="monthly_expenses" type="number" min="0" max="999999999.99" step="0.01"></label>
-            <label>Обязательства, ₽<input name="existing_obligations" type="number" min="0" max="999999999.99" step="0.01"></label>
+            <label>Доход в месяц, ₽<input id="profile-income" data-profile-field="income" type="number" min="0" max="999999999.99" step="0.01"></label>
+            <label>Расходы в месяц, ₽<input id="profile-monthly-expenses" data-profile-field="monthly_expenses" type="number" min="0" max="999999999.99" step="0.01"></label>
+            <label>Обязательства, ₽<input id="profile-existing-obligations" data-profile-field="existing_obligations" type="number" min="0" max="999999999.99" step="0.01"></label>
           </div>
           <label class="profile-opt"><input type="checkbox" id="profile-consent"> Разрешаю сохранить эти три учебные суммы в моём аккаунте</label>
           <div class="profile-actions">
@@ -185,7 +187,7 @@
             <strong id="wallet-balance">—</strong>
             <span id="wallet-notice" class="balance-note">Виртуальные средства · не реальные деньги</span>
           </article>
-          <form id="topup-form" class="surface topup-card">
+          <form id="topup-form" class="surface topup-card" autocomplete="off">
             <div><p class="eyebrow">ВИРТУАЛЬНОЕ ПОПОЛНЕНИЕ</p><h3>Добавить средства</h3></div>
             <label>Сумма, ₽<input name="amount" type="number" min="0.01" max="100000" step="0.01" placeholder="Например, 5000.00" required></label>
             <button class="button button-dark" type="submit">Пополнить кошелёк <span>→</span></button>
@@ -215,7 +217,7 @@
       <section class="section application-section" id="application">
         <div class="section-heading"><div><p class="eyebrow">03 / ПОЛУЧИ РЕШЕНИЕ</p><h2>Профиль и заявка</h2></div><p>Риск-движок рассчитает лимит по введённым значениям. Объяснение не меняет числовое решение.</p></div>
         <div class="application-grid">
-          <form id="application-form" class="surface form-grid">
+          <form id="application-form" class="surface form-grid" autocomplete="off">
             <div class="selected-product wide" id="selected-product">Сначала выбери товар в каталоге выше.</div>
             <input type="hidden" name="product_id" id="selected-product-id">
             <label>Доход в месяц, ₽<input name="income" type="number" min="0" max="999999999.99" step="0.01" value="90000.00" required></label>
@@ -223,7 +225,7 @@
             <label class="wide">Другие обязательства, ₽<input name="existing_obligations" type="number" min="0" max="999999999.99" step="0.01" value="10000.00" required></label>
             <label class="wide">Дата первого платежа<input name="first_due_date" type="date" required></label>
             <p class="small-muted wide" id="application-date-hint">Дата заявки будет рассчитана по учебному календарю после входа.</p>
-            <p class="privacy-note wide">Это синтетический профиль. Значения передаются серверу только в составе текущей заявки и не сохраняются без отдельного согласия.</p>
+            <p class="privacy-note wide">Это синтетический профиль. Значения передаются серверу только в составе текущей заявки, не сохраняются без отдельного согласия и не меняют сохранённую анкету.</p>
             <div class="form-actions wide">
               <button class="button button-light" id="limit-button" type="button">Рассчитать доступный лимит</button>
               <button class="button button-dark" type="submit">Отправить заявку <span>→</span></button>

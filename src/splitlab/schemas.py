@@ -171,6 +171,12 @@ class ClockAdvanceRequest(BaseModel):
         return value
 
 
+class ClockResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, gt=0, le=2**63 - 1)
+
+
 class ClockResponse(BaseModel):
     today: date
     version: int

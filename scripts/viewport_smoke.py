@@ -244,9 +244,9 @@ def run_checks(browser: Browser, origin: str) -> None:
 
     browser.js("document.querySelector('#profile-panel').open = true")
     set_value(browser, "#profile-alias", "Viewport Demo")
-    set_value(browser, "#profile-form [name=income]", "90000")
-    set_value(browser, "#profile-form [name=monthly_expenses]", "35000")
-    set_value(browser, "#profile-form [name=existing_obligations]", "10000")
+    set_value(browser, "#profile-income", "90000")
+    set_value(browser, "#profile-monthly-expenses", "35000")
+    set_value(browser, "#profile-existing-obligations", "10000")
     browser.js("document.querySelector('#profile-consent').click()")
     browser.wait("!document.querySelector('#profile-save').disabled")
 

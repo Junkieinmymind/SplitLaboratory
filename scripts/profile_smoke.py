@@ -53,10 +53,10 @@ SCENARIO = """
   window.fetch = defaultFetch;
   byId('profile-panel').open = true;
   byId('profile-alias').value = 'Test';
-  const income = profileForm.elements.namedItem('income');
+  const income = byId('profile-income');
   income.value = '90000.50';
-  profileForm.elements.namedItem('monthly_expenses').value = '35000';
-  profileForm.elements.namedItem('existing_obligations').value = '10000';
+  byId('profile-monthly-expenses').value = '35000';
+  byId('profile-existing-obligations').value = '10000';
   await updateProfile(false);
   check(account.version === 1 && !account.profile, 'consent');
   byId('profile-consent').click();

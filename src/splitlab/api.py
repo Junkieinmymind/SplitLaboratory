@@ -113,7 +113,14 @@ def create_app(
             422: "VALIDATION_ERROR",
             503: "SERVICE_UNAVAILABLE",
         }
-        detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        raw_detail = exc.detail
+        explicit_message = None
+        if isinstance(raw_detail, dict):
+            detail_code = raw_detail.get("code")
+            explicit_message = raw_detail.get("message")
+            detail = detail_code if isinstance(detail_code, str) else ""
+        else:
+            detail = raw_detail if isinstance(raw_detail, str) else ""
         known_detail_codes = {
             "username_exists": "USERNAME_EXISTS",
             "auth_not_configured": "AUTH_NOT_CONFIGURED",
@@ -133,9 +140,15 @@ def create_app(
             "UNAUTHORIZED": "Требуется действующая авторизация.",
             "FORBIDDEN": "Недостаточно прав для выполнения операции.",
             "NOT_FOUND": "Запрошенный объект не найден.",
+            "VALIDATION_ERROR": "Запрос не прошёл проверку формата и ограничений.",
+            "AUTH_UNAVAILABLE": "Авторизация временно недоступна. Повтори запрос немного позже.",
             "VERSION_CONFLICT": "Объект изменён другим действием.",
             "INSUFFICIENT_FUNDS": "Недостаточно средств на виртуальном балансе.",
             "IDEMPOTENCY_CONFLICT": "Ключ идемпотентности уже использован для другой операции.",
+            "APPLICATION_NOT_APPROVED": "Заказ можно создать только по одобренной заявке.",
+            "INCOMPLETE_PAYMENT_PLAN": "У заказа не найден график платежей.",
+            "INSTALLMENT_ALREADY_PAID": "Этот платёж уже оплачен.",
+            "INSTALLMENT_NOT_PAYABLE": "Этот платёж сейчас нельзя оплатить.",
             "OVERDUE_ACTIVE": "У пользователя есть непогашенный платёж со статусом overdue.",
             "AUTH_NOT_CONFIGURED": "Авторизация не настроена для этого окружения.",
             "USERNAME_EXISTS": "Имя пользователя уже занято.",
@@ -146,15 +159,30 @@ def create_app(
             "PRODUCT_EXISTS": "Товар с таким идентификатором уже существует.",
             "PROFILE_REQUIRED": "Передайте синтетический профиль или сохраните его с явным согласием.",
             "AMOUNT_PRECISION_UNSUPPORTED": "Недопустимая точность денежного значения.",
-            "REQUEST_ERROR": "Не удалось выполнить запрос."
-
+            "SERVICE_UNAVAILABLE": "Сервис временно недоступен. Повтори запрос немного позже.",
+            "CLOCK_MIGRATION_REQUIRED": "Требуется обновление базы для персональной учебной даты.",
+            "TELEGRAM_DISABLED": "Вход через Telegram отключён на сервере.",
+            "TELEGRAM_INVALID": "Не удалось подтвердить запуск Telegram. Открой приложение заново через /app.",
+            "TELEGRAM_NOT_LINKED": "Telegram ещё не привязан к учебному аккаунту.",
+            "TELEGRAM_CONFLICT": "Этот Telegram уже связан с другим аккаунтом.",
+            "REQUEST_ERROR": "Не удалось выполнить запрос.",
         }
+        message = message_by_code.get(code)
+        if not message:
+            if isinstance(explicit_message, str) and explicit_message.strip():
+                message = explicit_message.strip()
+            elif exc.status_code == 422:
+                message = "Проверь формат и значения полей."
+            elif isinstance(detail, str) and detail and detail != code:
+                message = detail
+            else:
+                message = "Не удалось выполнить запрос."
         return JSONResponse(
             status_code=exc.status_code,
             content={
                 "error": {
                     "code": code,
-                    "message": message_by_code.get(code, detail),
+                    "message": message,
                     "details": None,
                     "request_id": request.state.request_id,
                 }

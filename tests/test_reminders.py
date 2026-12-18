@@ -30,6 +30,7 @@ from splitlab.reminders import (
     build_telegram_payload,
     build_template_text,
     format_amount_minor,
+    format_date_ru,
     generate_reminder,
     persist_reminder,
     plan_reminder,
@@ -190,13 +191,23 @@ def test_reminder_key_matches_draft_identity():
 
 def test_template_text_contains_amount_and_due_date():
     text = _template()
-    assert "2 498.75 ₽" in text
-    assert "2026-12-03" in text
+    assert "2 498,75 ₽" in text
+    assert "03.12.2026" in text
+    assert "2 498.75" not in text
+    assert "2026-12-03" not in text
 
 
 def test_amount_formatting_uses_minor_units():
-    assert format_amount_minor(249_875) == "2 498.75 ₽"
-    assert format_amount_minor(100_000) == "1 000.00 ₽"
+    assert format_amount_minor(249_875) == "2 498,75 ₽"
+    assert format_amount_minor(100_000) == "1 000,00 ₽"
+    assert format_amount_minor(-50) == "-0,50 ₽"
+
+
+def test_date_formatting_uses_day_month_year():
+    assert format_date_ru(date(2026, 12, 3)) == "03.12.2026"
+    assert format_date_ru(date(2026, 1, 31)) == "31.01.2026"
+    overdue = build_template_text("overdue", amount_minor=249_875, due_date=DUE_DATE)
+    assert "03.12.2026" in overdue and "2026-12-03" not in overdue
 
 
 def test_template_fallback_without_gigachat_credentials(monkeypatch):
@@ -220,7 +231,7 @@ def test_successful_mock_gigachat_rephrases_text():
 
     def completion(prompt: str) -> str:
         captured["prompt"] = prompt
-        return "Учебный платёж 2 498.75 ₽ нужно внести до 2026-12-03."
+        return "Учебный платёж 2 498,75 ₽ нужно внести до 03.12.2026."
 
     result = generate_reminder(
         _facts(),
@@ -232,9 +243,12 @@ def test_successful_mock_gigachat_rephrases_text():
     assert result.text_mode == TEXT_MODE_GIGACHAT
     assert result.reminder is not None
     assert result.reminder.message_text.startswith("Учебный платёж")
-    # The prompt must not leak identifiers or personal data.
+    # The prompt must not leak identifiers or personal data and uses
+    # human-readable amounts and dates.
     assert "inst-1" not in captured["prompt"]
     assert "demo-user" not in captured["prompt"]
+    assert "2 498,75 ₽" in captured["prompt"]
+    assert "03.12.2026" in captured["prompt"]
 
 
 def test_empty_gigachat_response_falls_back_to_template():
@@ -304,7 +318,7 @@ def test_llm_cannot_change_amount_date_status_or_ids():
         now=NOW,
         upcoming_window_days=WINDOW_DAYS,
         channel="telegram",
-        completion=lambda prompt: "Учебный платёж 1 234.56 ₽ нужно внести до 03.12.2026.",
+        completion=lambda prompt: "Учебный платёж 1 234,56 ₽ нужно внести до 03.12.2026.",
     )
     assert result.reminder is not None
     assert result.text_mode == TEXT_MODE_GIGACHAT

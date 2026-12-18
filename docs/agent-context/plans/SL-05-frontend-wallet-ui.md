@@ -15,7 +15,7 @@
 2. Использовать фактические runtime endpoints из src/splitlab/auth.py, src/splitlab/bnpl_api.py и DTO из src/splitlab/schemas.py.
 3. Реализовать регистрацию/вход, просмотр виртуального кошелька, идемпотентное пополнение, каталог, transient synthetic profile, заявку/решение, историю покупок, график, ручное учебное погашение, историю операций и чтение сохранённых reminder drafts.
 4. Реализовать loading/empty/success/validation/server/unauthorized/forbidden states.
-5. Не хранить bearer token и финансовый профиль в localStorage/sessionStorage/cookies/URL. Токен живёт только в памяти вкладки. Профиль передаётся с profile_storage_consent=false и не сохраняется сервером.
+5. Не хранить финансовый профиль и другие финансовые значения в localStorage/sessionStorage/cookies/URL. Токен живёт в памяти вкладки и в sessionStorage текущей вкладки, чтобы перезагрузка и переход по логотипу не завершали сеанс; при выходе, закрытии вкладки или ответе 401 он удаляется. Профиль передаётся с profile_storage_consent=false и не сохраняется сервером.
 6. Напоминания только читаются из backend. Не имитировать их генерацию, scheduler, доставку Telegram или реальные уведомления.
 7. Добавить smoke проверки статических frontend assets и их соответствия API-контракту.
 
