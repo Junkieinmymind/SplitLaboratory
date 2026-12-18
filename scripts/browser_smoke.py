@@ -89,9 +89,35 @@ def test_browser():
        window.dispatchEvent(new Event('offline'));
        for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
     """)
-    wait("window.syncCalls.length >= 9 && q('#sync-status').hidden")
-    assert js("return syncCalls.length===9 && syncCalls.every(pair=>pair[1]==='GET')")
-    print("Resume stress passed: 30 online signals, 9 reads, zero writes")
+    wait("window.syncCalls.length >= 10 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===10 && syncCalls.every(pair=>pair[1]==='GET')")
+    print("Resume stress passed: 30 online signals, 10 reads, zero writes")
+    assert js("return syncCalls.filter(pair=>pair[0].endsWith('/users/me/profile')).length===1")
+    # L2: finish a delayed real request after going offline. The next profile GET fails.
+    js("""
+       window.realFetch = window.fetch;
+       window.fetch = async (url, opts) => {
+         const response = await realFetch(url, opts);
+         if (url.endsWith('/wallets/me')) await new Promise(resolve=>{window.releaseWallet=resolve});
+         return response;
+       };
+       window.oldDone = false;
+       refreshWorkspace(true).then(()=>{window.oldDone=true});
+    """)
+    wait("typeof window.releaseWallet==='function'")
+    js("window.dispatchEvent(new Event('offline')); releaseWallet()")
+    wait("window.oldDone")
+    assert js("return !q('#sync-status').hidden && q('#sync-status').textContent.includes('Нет сети')")
+    js("""
+       window.fetch = (url, opts) => url.endsWith('/users/me/profile')
+         ? Promise.resolve(new Response('{}',{status:503})) : realFetch(url,opts);
+       window.dispatchEvent(new Event('online'));
+    """)
+    wait("!q('#sync-status').hidden && q('#sync-status').textContent.includes('устареть')")
+    js("window.fetch=realFetch; q('#refresh-button').click()")
+    wait("q('#sync-status').hidden")
+    assert js("return syncCalls.every(pair=>pair[1]==='GET')")
+    print("E6 passed: offline warning survived delayed read and 503, cleared on successful retry")
     wait("!q('#clock-advance-day').disabled")
     js("window.startDay = q('#clock-date').textContent; q('#clock-advance-day').click()")
     wait("!q('#clock-advance-day').disabled && q('#clock-date').textContent !== window.startDay")
@@ -192,6 +218,77 @@ def test_browser():
     print("Telegram payments and unavailable product recovery passed")
     print("Chrome and real API passed: registration, profile, top-up, order, four payments, logout")
 
+
+    origin = "http://127.0.0.1:8011/"
+    mini = call(base + "/window")
+
+    def activate(handle):
+        call(base + "/window", {"handle": handle})
+        wait("document.visibilityState==='visible'")
+
+    def enter(path, form):
+        call(base + "/url", {"url": origin + path})
+        if form == "register":
+            js("q('#show-register').click()")
+        js(f"""
+           q('#{form}-form [name=username]').value='sync_tabs';
+           q('#{form}-form [name=password]').value='synthetic tabs password';
+           q('#{form}-form button').click();
+        """)
+        wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled && !q('#clock-advance-day').disabled")
+
+    enter("?source=telegram", "register")
+    web = call(base + "/window/new", {"type": "tab"})["handle"]
+    activate(web)
+    enter("", "login")
+    js("""
+       q('#profile-alias').value='First';
+       q('#profile-form [name=income]').value='90000';
+       q('#profile-form [name=monthly_expenses]').value='35000';
+       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-consent').click();
+       q('#profile-save').click();
+    """)
+    wait("q('#user-name').textContent==='First'")
+    activate(mini)
+    wait("q('#profile-alias').value==='First' && Number(q('#profile-form [name=income]').value)===90000")
+    js("q('#profile-alias').value='Draft'")
+    activate(web)
+    js("q('#profile-alias').value='Second'; q('#profile-save').click()")
+    wait("q('#user-name').textContent==='Second'")
+    activate(mini)
+    wait("q('#profile-state').textContent.includes('новая версия')")
+    assert js("return q('#profile-alias').value==='Draft' && q('#profile-save').disabled")
+    js("window.confirm=()=>true; q('#profile-reload').click()")
+    wait("q('#profile-alias').value==='Second' && !q('#profile-save').disabled")
+    print("E3 passed: two tabs, financial profile, alias conflict and explicit reload")
+
+    activate(web)
+    js("q('#topup-form input').value='8000'; q('#topup-form button').click()")
+    credited = "q('#wallet-balance').textContent.replace(/[^0-9]/g,'')==='800000' && document.querySelectorAll('#transactions-list article').length===1"
+    wait(credited)
+    activate(mini)
+    wait(credited)
+    js("""
+       q('[data-product-id=headphones] .pick-button').click();
+       q('#profile-use').click();
+       q('#application-form button[type=submit]').click();
+    """)
+    order = "document.querySelectorAll('#orders-list article').length===1"
+    unpaid = order + " && document.querySelectorAll('#installments-list button').length===4"
+    wait(unpaid)
+    activate(web)
+    wait(unpaid)
+    js("q('#installments-list button').click()")
+    paid = (order + " && document.querySelectorAll('#installments-list button').length===3"
+            " && document.querySelectorAll('#transactions-list article').length===2"
+            " && q('#wallet-balance').textContent.replace(/[^0-9]/g,'')==='600000'")
+    wait(paid)
+    activate(mini)
+    wait(paid)
+    enter("?source=telegram", "login")
+    wait(paid + " && q('#profile-alias').value==='Second'")
+    print("E4/E5/E7 passed: one order, four installments, one paid, two ledger entries after login")
 
 if __name__ == "__main__":
     driver = shutil.which("chromedriver") or os.path.join(os.environ["CHROMEWEBDRIVER"], "chromedriver")

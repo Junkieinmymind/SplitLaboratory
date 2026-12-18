@@ -15,6 +15,8 @@ SCENARIO = """
       Object.assign(account, data, {version:account.version + 1});
       if (data.profile_storage_consent === false) account.profile = null;
     }
+    if (url.endsWith('/clock/me')) return {ok:true,json:async()=>({today:'2026-12-17',version:1})};
+    if (url.endsWith('/users/me/telegram')) return {ok:true,json:async()=>({linked:false})};
     const result = url.includes('/users/me') || url.endsWith('/auth/me') ? account :
       url.endsWith('/wallets/me') ? {balance:'0.00'} : {items:[],total:0};
     return {ok:true, json:async () => result};
@@ -93,6 +95,52 @@ SCENARIO = """
   decisionCard.querySelector('.pick-button').click();
   check(byId('selected-product-id').value === 'headphones' && fetchCount === 2, 'no auto-order');
   window.fetch = defaultFetch;
+  // L1: draft typed after GET started, consent-only edits, explicit conflict resolution.
+  const alias = byId('profile-alias');
+  const reload = byId('profile-reload');
+  const consent = byId('profile-consent');
+  const delayedProfile = () => {
+    let finish;
+    const remote = JSON.parse(JSON.stringify(account));
+    window.fetch = () => new Promise(resolve => {
+      finish = () => resolve({ok:true,json:async()=>remote});
+    });
+    const read = loadProfile(true);
+    window.fetch = defaultFetch;
+    return async () => { finish(); await read; };
+  };
+  account.display_name = 'Remote';
+  account.version++;
+  const finishProfile = delayedProfile();
+  check(!alias.disabled, 'can edit while background request is pending');
+  alias.value = 'Draft';
+  await finishProfile();
+  check(alias.value === 'Draft' && byId('profile-save').disabled &&
+    byId('profile-message').textContent.includes('другом окне'), 'draft created in flight');
+  window.confirm = () => false;
+  reload.click();
+  check(alias.value === 'Draft', 'reload cancelled');
+  window.confirm = () => true;
+  await loadProfile();
+  check(alias.value === 'Remote' && !byId('profile-save').disabled, 'reload confirmed');
+  account.version++;
+  consent.click();
+  await loadProfile(true);
+  check(consent.checked && byId('profile-save').disabled, 'preserve consent draft');
+  await loadProfile();
+  income.value = '12345';
+  account.version++;
+  await loadProfile(true);
+  check(income.value === '12345', 'preserve amount draft');
+  await loadProfile();
+  account.version++;
+  account.display_name = 'Old';
+  const finishOlder = delayedProfile();
+  account.version++;
+  account.display_name = 'Newest';
+  await loadProfile(true);
+  await finishOlder();
+  check(alias.value === 'Newest', 'ignore stale profile');
   await updateProfile(true);
   check(!income.value && !account.profile, 'revoke');
   const fixture = window.fetch;
