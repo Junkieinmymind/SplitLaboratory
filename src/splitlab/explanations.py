@@ -88,31 +88,55 @@ def _matches_template(text: str, template: str) -> bool:
     return _rejection(text, template) is None
 
 
+def _compose(template: str, reason: str) -> str | None:
+    """The model writes only the explanation. All figures come from the engine."""
+    reason = " ".join(reason.split()).strip("«»").removesuffix(".")
+    words = reason.casefold().replace("ё", "е")
+    if not re.fullmatch(r"[а-я][а-я ,–—-]{14,139}", words):
+        return None
+    if not re.search(r"лимит|сумм|доступн|размер", words):
+        return None
+    if not re.search(r"остат|свободн|остается|расход|бюджет|доход", words):
+        return None
+    if not re.search(r"истори|платеж|погаш|взнос", words):
+        return None
+    if re.search(r"одобр|отклон|разреш|запрет|запрещ|отказ|заявк|покупк|перев[ео]|займ|"
+                 r"рубл|копе|процент|штраф|обещ|гарант|обязан|увелич|уменьш|сниж|повыш|"
+                 r"\b(?:не|нет|без|ноль|один|два|три|сто|тысяч\w*|миллион\w*)\b", words):
+        return None
+    amounts = [m.group() for m in _MONEY.finditer(template)]
+    if "одобрена" in template:
+        price, balance, limit = amounts
+        facts = f"Покупка на {price} одобрена при остатке {balance} и лимите {limit}"
+    elif "отклонена" in template:
+        price, limit = amounts
+        facts = f"Покупка на {price} отклонена, поскольку цена выше лимита {limit}"
+    else:
+        limit, minimum = amounts
+        facts = f"Доступно {limit}, а для покупки частями нужно хотя бы {minimum}"
+    result = f"{facts} — {reason[0].lower()}{reason[1:]}."
+    return result if _matches_template(result, template) else None
+
+
 def _explain(template: str) -> tuple[str, str]:
     if not settings.gigachat_credentials:
         return template, "template"
     try:
-        amounts = " → ".join(match[1] + (
-            "," + match[2] if match[2] and match[2] != "00" else ""
-        ) + " ₽" for match in _MONEY.finditer(template))
         prompt = (
-            "Ответь только одним коротким предложением на русском языке без кавычек. "
-            "Объясни решение простыми словами. Не сокращай список сумм. "
-            f"Обязательные суммы в порядке упоминания: {amounts}. Стрелки не печатай. "
-            "Сохрани все суммы в рублях со знаком ₽ в исходном порядке, слова "
-            "«одобрена», «отклонена» или «хотя бы», если они есть в тексте. "
-            "Не добавляй других чисел, обещаний или советов. Исходный текст:\n"
-            + template
+            "Объясни простыми словами, от чего зависит учебный лимит оплаты частями. "
+            "Перефразируй мысль: лимит зависит от свободного остатка после расходов "
+            "и истории платежей. Назови оба фактора. Начни со слова Лимит. "
+            "Ответь одним коротким предложением до двенадцати слов, без цифр, "
+            "сумм, примеров, советов, оценок и кавычек."
         )
         text = complete(prompt, settings)
         if not isinstance(text, str):
             logging.getLogger(__name__).warning("GigaChat fallback: unavailable text")
             return template, "template_fallback"
-        text = text.strip()
-        reason = _rejection(text, template)
-        if reason is None:
-            return text, "gigachat"
-        logging.getLogger(__name__).warning("GigaChat fallback: rejected %s", reason)
+        result = _compose(template, text)
+        if result is not None:
+            return result, "gigachat"
+        logging.getLogger(__name__).warning("GigaChat fallback: rejected explanation")
     except Exception:
         # Keep the application available during SDK or network failures.
         pass
