@@ -5,8 +5,8 @@
 SQLite + Tortoise ORM stores:
 
 - users, consented synthetic demo_profiles, products;
-- underwriting applications and append-only decision snapshots;
-- orders, four-week payment plans and installments;
+- underwriting applications and decision snapshots subject to application deletion rules;
+- orders, four-installment payment plans and installments;
 - virtual wallets, append-only wallet_transactions and payment facts;
 - reminder drafts and append-only audit metadata.
 
@@ -20,20 +20,19 @@ The v1 router uses the C1 dependency from Auth. Identity, active status and role
 are reloaded from SQLite on protected requests; request bodies never supply a
 trusted user_id. Foreign-owned objects return 404.
 
-Implemented routes:
+Implemented routes as of 19 December 2026 ([API table](../README.md#api))
 
 - Auth: register, login, me, profile and admin account controls.
 - Wallet: GET own balance, own transaction history, idempotent demo top-up.
-- Catalog: list/detail with filters; admin create/update with audit and version.
-- Underwriting: limit quote, application creation, own application list/detail.
+- Catalog includes shared items, private custom products and versioned admin edits.
+- Underwriting: limit quote, application creation, own application list/detail and deletion before payment or delinquency.
 - Purchases: own orders and plans; installments list; manual virtual payment;
-  own payments history.
+  own payments history and editable intervals of 1–365 days.
 - Reminders: own reminder list/detail.
-- Admin: read-only risk rules.
+- Personal clock with version checks for advance and reset.
+- Admin access to risk rules and seven-day analytics.
 
-C1 account authentication was merged in PR #25. PR #27 adds the BNPL domain API
-and the additional C2/C5 behavior; branch CI passed 78 pytest tests, Ruff,
-wheel packaging, Docker build/healthcheck/API smoke and SQLite restart smoke.
+See the [QA report](QA_E2E_REPORT.md) for the latest release checks and their scope.
 
 ## Money boundary and Risk Engine
 
@@ -43,10 +42,10 @@ Python domain layer use integer kopecks. The v1 calculate_limit_minor function
 implements the approved formula in minor units:
 
 - D = max(I - E - O, 0)
-- L0 = min(0.30 * D, 3,000,000 minor)
+- L0 = min(floor(0.30 * D), 3,000,000 minor)
 - L = floor((L0 * k) / 10,000) * 10,000 minor
 - k = 1.00 on_time, 0.75 no_history, 0.40 late
-- minimum limit = 100,000 minor
+- reject if L is below 100,000 minor units
 
 The old calculate_limit and legacy /api/assess route remain unchanged in whole
 RUB for compatibility and the frozen risk benchmark. LLM only explains the
@@ -63,4 +62,4 @@ C5 blocks new purchases while an overdue installment exists. The server reconcil
 
 ## Runtime
 
-The web client uses API v1. A two-day window drives in-app reminders. Private Telegram notifications are opt-in and require combined mode. The payment summary aggregates the full account independently of pagination. No automatic debit, real transfers or lending. The personal date controls are tracked in #41. Existing SQLite tables still require a migration plan before changing their columns.
+The web client uses API v1. The default window for upcoming in-app reminders is two days. Private Telegram notifications are opt-in and require combined mode. The payment summary aggregates the full account independently of pagination. No automatic debit, real transfers or lending. Personal clocks are available in the workspace. See [the clock contract](PERSONAL_CLOCK.md). Existing SQLite tables still require a migration plan before changing their columns.
