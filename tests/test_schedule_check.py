@@ -54,3 +54,15 @@ class ScheduleTest(unittest.TestCase):
                 with closing(sqlite3.connect(self.path)) as db:
                     db.executescript(sql)
                 self.verify(reason + "=1")
+        self.path.write_bytes(original)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                CREATE TABLE audit_log(entity_id, actor_id, entity_type, action, details);
+                UPDATE installments SET due_date='2028-03-17' WHERE sequence_no=4;
+                INSERT INTO audit_log VALUES (3,'private','payment_plan','payment_plan.interval',
+                    '{"version":2,"interval_days":10,"updated_installments":1,
+                      "due_dates":["2028-02-22","2028-02-29","2028-03-07","2028-03-17"]}');
+            """)
+            self.verify()
+            db.executescript("UPDATE installments SET due_date='2028-03-18' WHERE sequence_no=4;")
+            self.verify("dates=1")

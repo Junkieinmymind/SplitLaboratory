@@ -18,16 +18,26 @@ from splitlab.bnpl import (
     DomainConflict,
     InsufficientFunds,
     ResourceNotFound,
+    effective_plan_interval,
     get_payment_plan_for_user,
     get_wallet,
     pay_installment,
     top_up_wallet,
 )
 from splitlab.config import settings
+from splitlab.custom_products import (
+    CUSTOM_PRODUCT_CATEGORY,
+    CUSTOM_PRODUCT_DESCRIPTION,
+    MAX_CUSTOM_PRODUCTS,
+    custom_product_id,
+    custom_product_prefix,
+    is_custom_product_owned_by,
+)
 from splitlab.pilot import pilot_report
 from splitlab.payment_summary import payment_totals
 from splitlab.money import MoneyFormatError, format_money, parse_money
 from splitlab.models import (
+    ApplicationReplay,
     AuditLog,
     DemoProfile,
     Installment,
@@ -47,6 +57,8 @@ from splitlab.schemas import (
     ClockAdvanceRequest,
     ClockResetRequest,
     ClockResponse,
+    CustomProductCreateRequest,
+    PaymentPlanIntervalRequest,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -132,9 +144,10 @@ async def _order_payload(order: Order) -> dict[str, Any]:
             {
                 "plan_id": plan.plan_id,
                 "payments_count": plan.payments_count,
-                "interval_days": plan.interval_days,
+                "interval_days": effective_plan_interval(plan, list(installments)),
                 "first_due_date": plan.first_due_date.isoformat(),
                 "status": plan.status,
+                "version": plan.version,
                 "installments": [_installment_payload(x) for x in installments],
             }
             if plan is not None
@@ -437,6 +450,74 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             "total": total,
         }
 
+    @router.get("/products/custom")
+    async def custom_products(
+        user: User = Depends(current_user_dependency),
+    ):
+        items = await Product.filter(
+            product_id__startswith=custom_product_prefix(user.user_id),
+            is_active=False,
+        ).order_by("-created_at", "product_id")
+        return {"items": [_product_payload(item) for item in items]}
+
+    @router.post("/products/custom", status_code=201, response_model=ProductResponse)
+    async def create_custom_product(
+        payload: CustomProductCreateRequest,
+        response: Response,
+        user: User = Depends(current_user_dependency),
+    ):
+        price_minor = parse_money(payload.price)
+        if price_minor < 4:
+            raise _error(
+                422,
+                "AMOUNT_TOO_SMALL",
+                "Product price must be at least four kopecks to create four positive installments.",
+            )
+        product_id = custom_product_id(user.user_id, payload.name, price_minor)
+        try:
+            async with in_transaction() as connection:
+                existing = await Product.filter(product_id=product_id).using_db(connection).first()
+                if existing is not None:
+                    response.status_code = 200
+                    return _product_payload(existing)
+                if (
+                    await Product.filter(
+                        product_id__startswith=custom_product_prefix(user.user_id),
+                        is_active=False,
+                    ).using_db(connection).count()
+                    >= MAX_CUSTOM_PRODUCTS
+                ):
+                    raise _error(
+                        409,
+                        "CUSTOM_PRODUCT_LIMIT",
+                        "Достигнут лимит собственных товаров.",
+                    )
+                product = await Product.create(
+                    product_id=product_id,
+                    name=payload.name,
+                    description=CUSTOM_PRODUCT_DESCRIPTION,
+                    category=CUSTOM_PRODUCT_CATEGORY,
+                    price_minor=price_minor,
+                    is_active=False,
+                    using_db=connection,
+                )
+                await AuditLog.create(
+                    audit_id=str(uuid4()),
+                    actor_id=user.user_id,
+                    action="product.custom.create",
+                    entity_type="product",
+                    entity_id=product.product_id,
+                    details={"price_minor": price_minor},
+                    using_db=connection,
+                )
+        except IntegrityError:
+            existing = await Product.filter(product_id=product_id).first()
+            if existing is None:
+                raise
+            response.status_code = 200
+            return _product_payload(existing)
+        return _product_payload(product)
+
     @router.get("/products/{product_id}", response_model=ProductResponse)
     async def product_detail(
         product_id: str,
@@ -491,6 +572,8 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         payload: ProductUpdateRequest,
         actor: User = Depends(admin_dependency),
     ):
+        if product_id.startswith("custom-"):
+            raise _error(404, "NOT_FOUND", "Product not found")
         changes = payload.model_dump(exclude_unset=True)
         async with in_transaction() as connection:
             product = (
@@ -638,10 +721,11 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             if saved is not None:
                 return {**saved, "notice": DEMO_NOTICE}
 
-        product = await Product.filter(
-            product_id=payload.product_id, is_active=True
-        ).first()
-        if product is None:
+        product = await Product.filter(product_id=payload.product_id).first()
+        if product is None or (
+            not product.is_active
+            and not is_custom_product_owned_by(product.product_id, user.user_id)
+        ):
             raise _error(404, "NOT_FOUND", "Product not found")
         if product.price_minor < 4:
             raise _error(422, "PRODUCT_INACTIVE", "Product price is invalid")
@@ -725,6 +809,97 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             raise _error(404, "NOT_FOUND", "Application not found")
         return await _application_payload(application)
 
+    @router.delete("/underwriting/applications/{application_id}")
+    async def delete_application(
+        application_id: str,
+        user: User = Depends(synced_user),
+    ):
+        async with in_transaction() as connection:
+            application = (
+                await UnderwritingApplication.filter(
+                    application_id=application_id,
+                    user_id=user.user_id,
+                )
+                .using_db(connection)
+                .select_for_update()
+                .first()
+            )
+            if application is None:
+                raise _error(404, "NOT_FOUND", "Application not found")
+            decision = (
+                await UnderwritingDecision.filter(application_id=application_id)
+                .using_db(connection)
+                .first()
+            )
+            order = (
+                await Order.filter(application_id=application_id)
+                .using_db(connection)
+                .first()
+            )
+            had_order = order is not None
+            if order is not None:
+                plan = (
+                    await PaymentPlan.filter(order_id=order.order_id)
+                    .using_db(connection)
+                    .first()
+                )
+                installment_ids: list[str] = []
+                if plan is not None:
+                    installments = await Installment.filter(
+                        plan_id=plan.plan_id
+                    ).using_db(connection)
+                    installment_ids = [item.installment_id for item in installments]
+                    paid_status = any(
+                        item.status in {"paid", "paid_late"} for item in installments
+                    )
+                    has_payment = bool(installment_ids) and await Payment.filter(
+                        installment_id__in=installment_ids
+                    ).using_db(connection).exists()
+                    if paid_status or has_payment:
+                        raise _error(
+                            409,
+                            "APPLICATION_HAS_PAYMENTS",
+                            "Нельзя удалить заявку с оплаченными платежами.",
+                        )
+                    if any(item.status == "overdue" for item in installments):
+                        raise _error(409, "OVERDUE_ACTIVE", "Сначала погасите просроченный платёж.")
+                    if installment_ids:
+                        await Reminder.filter(
+                            installment_id__in=installment_ids
+                        ).using_db(connection).delete()
+                        await Installment.filter(plan_id=plan.plan_id).using_db(
+                            connection
+                        ).delete()
+                    await plan.delete(using_db=connection)
+                await order.delete(using_db=connection)
+            replays = await ApplicationReplay.all().using_db(connection)
+            for replay in replays:
+                response = replay.response or {}
+                saved_application = (
+                    response.get("application") if isinstance(response, dict) else None
+                )
+                if (
+                    isinstance(saved_application, dict)
+                    and saved_application.get("application_id") == application_id
+                ):
+                    await replay.delete(using_db=connection)
+            if decision is not None:
+                await decision.delete(using_db=connection)
+            await application.delete(using_db=connection)
+            await AuditLog.create(
+                audit_id=str(uuid4()),
+                actor_id=user.user_id,
+                action="application.delete",
+                entity_type="underwriting_application",
+                entity_id=application_id,
+                details={
+                    "had_order": had_order,
+                    "decision": decision.decision if decision is not None else None,
+                },
+                using_db=connection,
+            )
+        return {"deleted": True, "application_id": application_id}
+
     @router.get("/orders")
     async def orders(
         page: int = Query(default=1, ge=1),
@@ -767,6 +942,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             "interval_days": plan["interval_days"],
             "first_due_date": plan["first_due_date"],
             "status": plan["status"],
+            "version": plan["version"],
             "installments": [
                 {
                     "installment_id": item["installment_id"],
@@ -808,6 +984,108 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
         plan_id: str,
         user: User = Depends(synced_user),
     ):
+        return await _owned_plan_response(plan_id, user.user_id)
+
+    @router.patch("/payment-plans/{plan_id}/interval")
+    async def update_payment_plan_interval(
+        plan_id: str,
+        payload: PaymentPlanIntervalRequest,
+        user: User = Depends(synced_user),
+    ):
+        now = datetime.now(UTC)
+        async with in_transaction() as connection:
+            plan = (
+                await PaymentPlan.filter(plan_id=plan_id, user_id=user.user_id)
+                .using_db(connection)
+                .select_for_update()
+                .first()
+            )
+            if plan is None:
+                raise _error(404, "NOT_FOUND", "Payment plan not found")
+            if plan.version != payload.version:
+                raise _error(409, "VERSION_CONFLICT", "Payment plan version is stale")
+            if plan.status != "active":
+                raise _error(409, "PLAN_NOT_ACTIVE", "Payment plan is not active")
+            order = (
+                await Order.filter(order_id=plan.order_id)
+                .using_db(connection)
+                .first()
+            )
+            if order is None or order.status != "active":
+                raise _error(409, "PLAN_NOT_ACTIVE", "Payment plan is not active")
+            installments = list(
+                await Installment.filter(plan_id=plan.plan_id)
+                .using_db(connection)
+                .order_by("sequence_no")
+            )
+            if not installments:
+                raise _error(
+                    409, "INVALID_PAYMENT_PLAN", "Payment plan has no installments"
+                )
+            paid = [
+                item
+                for item in installments
+                if item.status in {"paid", "paid_late"}
+            ]
+            unpaid = [
+                item
+                for item in installments
+                if item.status not in {"paid", "paid_late"}
+            ]
+            if not unpaid:
+                raise _error(409, "PLAN_NOT_ACTIVE", "Payment plan is completed")
+            if any(item.status == "overdue" for item in unpaid):
+                raise _error(409, "OVERDUE_ACTIVE", "Сначала погасите просроченный платёж.")
+            if paid and paid[-1].sequence_no > unpaid[0].sequence_no:
+                raise _error(409, "PAYMENT_ORDER", "Нельзя переносить взносы перед оплаченным.")
+            anchor = paid[-1].due_date if paid else plan.first_due_date
+            first_offset = int(bool(paid))
+            if (date.max - anchor).days < payload.interval_days * (len(unpaid) - 1 + first_offset):
+                raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
+            due_dates = [
+                anchor + timedelta(days=payload.interval_days * (index + first_offset))
+                for index in range(len(unpaid))
+            ]
+            previous_interval = effective_plan_interval(plan, installments)
+            business_today = (
+                await timeline.business_now(user.user_id, connection)
+            ).date()
+            if due_dates[0] < business_today:
+                raise _error(422, "INVALID_DUE_DATE", "Новый срок уже прошёл.")
+            for item, new_due in zip(unpaid, due_dates):
+                item.due_date = new_due
+                item.version += 1
+                item.updated_at = now
+                await item.save(
+                    using_db=connection,
+                    update_fields=["due_date", "status", "version", "updated_at"],
+                )
+            await Reminder.filter(
+                installment_id__in=[item.installment_id for item in unpaid],
+                status="pending",
+            ).using_db(connection).delete()
+            plan.version += 1
+            plan.updated_at = now
+            await plan.save(
+                using_db=connection,
+                update_fields=["version", "updated_at"],
+            )
+            await AuditLog.create(
+                audit_id=str(uuid4()),
+                actor_id=user.user_id,
+                action="payment_plan.interval",
+                entity_type="payment_plan",
+                entity_id=plan.plan_id,
+                details={
+                    "previous_interval_days": previous_interval,
+                    "interval_days": payload.interval_days,
+                    "updated_installments": len(unpaid),
+                    "version": plan.version,
+                    "due_dates": [item.due_date.isoformat() for item in installments],
+                },
+                using_db=connection,
+            )
+            await timeline.sync_schedule(user.user_id, connection)
         return await _owned_plan_response(plan_id, user.user_id)
 
     @router.get("/installments")

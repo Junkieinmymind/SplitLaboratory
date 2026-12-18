@@ -1,6 +1,7 @@
 """Run python scripts/check_schedule.py /path/to/offline-copy.sqlite3 on a standalone backup."""
 
 import argparse
+import json
 import sqlite3
 from collections import Counter
 from contextlib import closing
@@ -11,6 +12,18 @@ from pathlib import Path
 def check(db):
     reasons = Counter()
     count = 0
+    revisions = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_log'").fetchone():
+        for key, actor, raw in db.execute(
+            "SELECT entity_id, actor_id, details FROM audit_log "
+            "WHERE entity_type='payment_plan' AND action='payment_plan.interval'"
+        ):
+            change = json.loads(raw)
+            if not isinstance(change, dict) or type(change.get("version")) is not int:
+                reasons["audit"] += 1
+                continue
+            if key not in revisions or change["version"] > revisions[key][1]["version"]:
+                revisions[key] = (actor, change)
     orders = db.execute("SELECT order_id, user_id, total_minor FROM orders WHERE status='active'")
     for order, owner, total in orders:
         count += 1
@@ -35,7 +48,21 @@ def check(db):
         try:
             start = date.fromisoformat(first)
             offsets = [(date.fromisoformat(row[1]) - start).days for row in parts]
-            if offsets != [0, 7, 14, 21]:
+            valid = offsets == [0, 7, 14, 21]
+            if plan in revisions:
+                actor, change = revisions[plan]
+                step = change.get("interval_days")
+                count_changed = change.get("updated_installments")
+                gaps = [b - a for a, b in zip(offsets, offsets[1:])]
+                valid = (
+                    actor == owner and len(offsets) == 4 and offsets[0] == 0
+                    and change.get("due_dates") == [row[1] for row in parts]
+                    and type(step) is int and 1 <= step <= 365
+                    and type(count_changed) is int and 1 <= count_changed <= 4
+                    and all(1 <= gap <= 365 for gap in gaps)
+                    and all(gap == step for gap in gaps[-count_changed:])
+                )
+            if not valid:
                 reasons["dates"] += 1
         except (ValueError, TypeError):
             reasons["dates"] += 1

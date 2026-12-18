@@ -90,9 +90,10 @@ def test_browser():
        window.dispatchEvent(new Event('offline'));
        for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
     """)
-    wait("window.syncCalls.length >= 9 && q('#sync-status').hidden")
-    assert js("return syncCalls.length===9 && syncCalls.every(pair=>pair[1]==='GET')")
-    print("Resume stress passed: 30 online signals, 9 reads, zero writes")
+    wait("window.syncCalls.length >= 10 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===10 && syncCalls.every(pair=>pair[1]==='GET')")
+    assert js("return syncCalls.filter(pair=>pair[0].endsWith('/products/custom')).length===1")
+    print("Resume stress passed: 30 online signals, 10 reads, zero writes")
     assert js("return syncCalls.filter(pair=>pair[0].endsWith('/users/me/profile')).length===1")
     # L2: finish a delayed real request after going offline. The next profile GET fails.
     js("""
@@ -194,6 +195,31 @@ def test_browser():
     wait("q('#selected-product-id').value !== 'monitor' && !q('#decision-card .status-pill')")
     assert js("return document.querySelectorAll('#orders-list article').length === 1")
     print("Price rejection, filtered alternatives and explicit resubmission passed")
+    wait("document.querySelectorAll('.installment-archive article').length===4")
+    js("""
+       q('#custom-product-panel').open = true;
+       q('#custom-product-form [name=name]').value='Учебный набор';
+       q('#custom-product-form [name=price]').value='1000.01';
+       q('#custom-product-form button').click();
+    """)
+    wait("q('#selected-product-id').dataset.custom==='1'")
+    js("q('#application-form button[type=submit]').click()")
+    wait("q('#orders-list .inline-editor') && !q('#application-form button[type=submit]').disabled")
+    js("""
+       q('#orders-list .inline-editor').open = true;
+       q('#orders-list [name=interval_days]').value='14';
+       q('#orders-list .inline-form button').click();
+    """)
+    wait("q('#orders-list').textContent.includes('интервал 14 дн.')")
+    js("""
+       const confirmDialog = window.confirm;
+       window.confirm = () => true;
+       q('#orders-list .danger-action:not(:disabled)').click();
+       window.confirm = confirmDialog;
+    """)
+    wait("document.querySelectorAll('#orders-list article').length===1 && !q('#installments-list button')")
+    assert js("return q('#orders-list .danger-action').disabled")
+    print("Custom product, interval change, deletion and paid archive passed")
     # Five existing operations plus 16 small top-ups force a second ledger page.
     for index in range(16):
         js("q('#topup-form [name=amount]').value='1'; q('#topup-form button').click()")

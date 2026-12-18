@@ -557,19 +557,48 @@ async def list_wallet_transactions(
     return [_transaction_payload(item) for item in items]
 
 
+def effective_plan_interval(plan: PaymentPlan, installments: list[Installment]) -> int:
+    """Derive payment spacing from persisted due dates.
+
+    ``payment_plans.interval_days`` keeps the historical default because the
+    frozen v1 table has a check constraint. Editable schedules are stored in the
+    due dates, which are the source of truth for upcoming payments.
+    """
+    ordered = sorted(installments, key=lambda item: item.sequence_no)
+    paid = [item for item in ordered if item.status in COMPLETED_INSTALLMENT_STATES]
+    unpaid = [item for item in ordered if item.status not in COMPLETED_INSTALLMENT_STATES]
+    if unpaid:
+        anchor = paid[-1].due_date if paid else plan.first_due_date
+        first_gap = (unpaid[0].due_date - anchor).days
+        if first_gap > 0:
+            return first_gap
+        if len(unpaid) > 1:
+            next_gap = (unpaid[1].due_date - unpaid[0].due_date).days
+            if next_gap > 0:
+                return next_gap
+    for previous, current in zip(ordered, ordered[1:]):
+        gap = (current.due_date - previous.due_date).days
+        if gap > 0:
+            return gap
+    return plan.interval_days
+
+
 async def get_payment_plan_for_user(plan_id: str, user_id: str) -> dict[str, Any]:
     """Return a payment plan only to its owner."""
     plan = await PaymentPlan.filter(plan_id=plan_id, user_id=user_id).first()
     if plan is None:
         raise ResourceNotFound()
-    installments = await Installment.filter(plan_id=plan.plan_id).order_by("sequence_no")
+    installments = list(
+        await Installment.filter(plan_id=plan.plan_id).order_by("sequence_no")
+    )
     return {
         "plan_id": plan.plan_id,
         "order_id": plan.order_id,
         "payments_count": plan.payments_count,
-        "interval_days": plan.interval_days,
+        "interval_days": effective_plan_interval(plan, installments),
         "first_due_date": plan.first_due_date.isoformat(),
         "status": plan.status,
+        "version": plan.version,
         "installments": [_installment_payload(item) for item in installments],
     }
 
@@ -587,6 +616,7 @@ __all__ = [
     "assert_application_has_no_order",
     "create_order_from_approved_application",
     "create_wallet",
+    "effective_plan_interval",
     "get_payment_plan_for_user",
     "get_wallet",
     "list_wallet_transactions",

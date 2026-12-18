@@ -240,3 +240,25 @@ class ProductResponse(BaseModel):
     price: str
     is_active: bool
     version: int
+
+
+class CustomProductCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    price: str = Field(pattern=r"^(0|[1-9][0-9]{0,8})\.[0-9]{2}$")
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class PaymentPlanIntervalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    interval_days: StrictInt = Field(ge=1, le=365)
+    version: StrictInt = Field(gt=0, le=2**63 - 1)
