@@ -1,5 +1,6 @@
 """Exercise the actual profile UI in Chrome against deterministic offline responses."""
 
+import re
 from pathlib import Path
 from shutil import which
 from subprocess import run
@@ -53,10 +54,10 @@ SCENARIO = """
   window.fetch = defaultFetch;
   byId('profile-panel').open = true;
   byId('profile-alias').value = 'Test';
-  const income = profileForm.elements.namedItem('income');
+  const income = byId('profile-income');
   income.value = '90000.50';
-  profileForm.elements.namedItem('monthly_expenses').value = '35000';
-  profileForm.elements.namedItem('existing_obligations').value = '10000';
+  byId('profile-monthly-expenses').value = '35000';
+  byId('profile-existing-obligations').value = '10000';
   await updateProfile(false);
   check(account.version === 1 && !account.profile, 'consent');
   byId('profile-consent').click();
@@ -327,7 +328,7 @@ def main():
                       "--window-size=375,812", f"--user-data-dir={folder}/chrome",
                       "--disable-dev-shm-usage", "--no-first-run", "--dump-dom", path.as_uri()],
                      capture_output=True, text=True, timeout=60, check=True)
-        if "<body>PROFILE_OK" not in result.stdout:
+        if not re.search(r"<body\b[^>]*>\s*PROFILE_OK\s*</body>", result.stdout):
             raise SystemExit("Profile smoke failed: " + result.stdout[-240:])
         print("Profile and pagination smoke passed with mocked API")
 

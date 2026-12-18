@@ -1,10 +1,35 @@
-/* SplitLab frontend: API-first, no financial data persisted in browser storage. */
+/* SplitLab frontend: API-first. Only the short-lived auth token is kept in
+   sessionStorage for reloads in this tab; no financial data is persisted. */
 const API = "/api/v1";
+const TOKEN_KEY = "splitlab.accessToken";
 const byId = (id) => document.getElementById(id);
 const rubles = (value) => new Intl.NumberFormat("ru-RU", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2
 }).format(Number(value)) + " ₽";
+const formatDateRu = (value) => {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+  if (match) return match[3] + "." + match[2] + "." + match[1];
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleDateString("ru-RU") : String(value);
+};
+const formatDateTimeRu = (value) => {
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime())
+    ? parsed.toLocaleString("ru-RU", {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    })
+    : String(value || "—");
+};
+const formatMultiplier = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? "×" + number.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : "—";
+};
+const channelLabel = (value) => ({ inapp: "В приложении", telegram: "Telegram" })[value] || value || "—";
 const node = (tag, className, text) => {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -17,10 +42,22 @@ let clockState = null;
 let clockBusy = false;
 let clockSessionGeneration = 0;
 let catalog = [];
+let telegramUnavailable = false;
 const paymentKeys = new Map();
 let topupRetry = null;
 let applicationRetry = null;
 const lists = new Map();
+
+function readStoredToken() {
+  try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+function rememberToken(token) {
+  accessToken = token || null;
+  try {
+    if (accessToken) sessionStorage.setItem(TOKEN_KEY, accessToken);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch { /* Storage can be unavailable in private mode; in-memory session still works. */ }
+}
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -98,15 +135,24 @@ function setAuthMode(mode) {
   byId("show-register").classList.toggle("active", !login);
   byId("show-login").setAttribute("aria-selected", String(login));
   byId("show-register").setAttribute("aria-selected", String(!login));
+  byId("show-login").tabIndex = login ? 0 : -1;
+  byId("show-register").tabIndex = login ? -1 : 0;
+  byId("auth-title").textContent = login ? "Вход в SplitLab" : "Регистрация в SplitLab";
+  byId("auth-intro").textContent = login
+    ? "Уже пользовался SplitLab? Войди в тот же аккаунт, чтобы увидеть баланс и покупки. Вход сохраняется в этой вкладке до выхода или закрытия."
+    : "Создай учебный аккаунт с вымышленным именем и отдельным паролем. Вход сохраняется в этой вкладке до выхода или закрытия.";
   showMessage("auth-message", "");
 }
 function showAuth(message = "") {
+  document.body.classList.remove("signed-in");
+  setAuthMode("login");
   byId("auth-section").hidden = false;
   byId("workspace").hidden = true;
   document.querySelectorAll(".auth-only").forEach((el) => { el.hidden = true; });
   showMessage("auth-message", message);
 }
 function showWorkspace() {
+  document.body.classList.add("signed-in");
   byId("auth-section").hidden = true;
   byId("workspace").hidden = false;
   document.querySelectorAll(".auth-only").forEach((el) => { el.hidden = false; });
@@ -122,12 +168,14 @@ function clearSession() {
   if (dueDateInput) delete dueDateInput.dataset.clockDefault;
   if (byId("application-date-hint")) byId("application-date-hint").textContent = "Дата заявки будет рассчитана по учебному календарю после входа.";
   showMessage("tg-message", "");
+  telegramUnavailable = false;
   byId("tg-settings").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
   discardLaunch();
   launchTarget = null;
   showMessage("catalog-message", "");
-  accessToken = null;
+  rememberToken(null);
   currentUser = null;
+  document.body.classList.remove("signed-in");
   resetProfile();
   paymentKeys.clear();
   applicationRetry = null;
@@ -282,6 +330,9 @@ function selectProduct(product) {
   showMessage("application-message", "Товар выбран. Заполни профиль и отправь заявку.");
 }
 const profileNames = ["income", "monthly_expenses", "existing_obligations"];
+function formField(form, name) {
+  return form.elements.namedItem(name) || form.querySelector('[data-profile-field="' + name + '"]');
+}
 let profileVersion = null;
 let profileRequest = 0;
 let profileLocked = false;
@@ -292,7 +343,7 @@ let profileReadFailed = false;
 function profileEdited() {
   return byId("profile-alias").value !== savedAlias || byId("profile-consent").checked ||
     profileNames.some(name => {
-      const field = profileForm.elements.namedItem(name);
+      const field = formField(profileForm, name);
       return field.validity.badInput || field.value !== (field.dataset.saved || "");
     });
 }
@@ -311,7 +362,7 @@ function resetProfile() {
   savedAlias = "";
   profileReadFailed = false;
   profileForm.reset();
-  for (const name of profileNames) delete profileForm.elements.namedItem(name).dataset.saved;
+  for (const name of profileNames) delete formField(profileForm, name).dataset.saved;
   byId("profile-panel").open = false;
   byId("profile-state").textContent = "Загрузка…";
   byId("profile-save").textContent = "Сохранить псевдоним";
@@ -330,7 +381,7 @@ function toggleProfile(busy) {
 function readAmounts(form) {
   const values = {};
   for (const name of profileNames) {
-    const field = form.elements.namedItem(name);
+    const field = formField(form, name);
     if (!field.value || !field.checkValidity()) {
       field.focus();
       throw new Error("Заполни все три суммы вымышленными значениями от нуля.");
@@ -363,7 +414,7 @@ async function loadProfile(background = false) {
     byId("profile-alias").value = result.display_name || "";
     byId("user-name").textContent = result.display_name || currentUser.username;
     for (const name of profileNames) {
-      const field = profileForm.elements.namedItem(name);
+      const field = formField(profileForm, name);
       field.value = field.dataset.saved = result.profile?.[name] ?? "";
     }
     byId("profile-consent").checked = false;
@@ -394,8 +445,8 @@ async function updateProfile(remove) {
       if (byId("profile-consent").checked) {
         body.profile = readAmounts(profileForm);
         body.profile_storage_consent = true;
-      } else if (profileNames.some(name => profileForm.elements.namedItem(name).value !==
-          (profileForm.elements.namedItem(name).dataset.saved || ""))) {
+      } else if (profileNames.some(name => formField(profileForm, name).value !==
+          (formField(profileForm, name).dataset.saved || ""))) {
         throw new Error("Для сохранения изменённых сумм отметь согласие или загрузи прежнюю анкету.");
       }
     }
@@ -410,9 +461,9 @@ async function updateProfile(remove) {
     byId("profile-alias").value = user.display_name || "";
     if (remove || body.profile) {
       for (const name of profileNames) {
-        const field = profileForm.elements.namedItem(name);
+        const field = formField(profileForm, name);
         field.value = field.dataset.saved = body.profile?.[name] ?? "";
-        if (remove) byId("application-form").elements.namedItem(name).value = "";
+        if (remove) formField(byId("application-form"), name).value = "";
       }
       byId("profile-delete").hidden = remove;
       byId("profile-state").textContent = remove ? "Анкета не сохранена" : "Анкета сохранена";
@@ -446,7 +497,7 @@ byId("profile-delete").addEventListener("click", () => {
 byId("profile-use").addEventListener("click", () => {
   try {
     const amounts = readAmounts(profileForm);
-    for (const name of profileNames) byId("application-form").elements.namedItem(name).value = amounts[name];
+    for (const name of profileNames) formField(byId("application-form"), name).value = amounts[name];
     byId("decision-card").replaceChildren();
     byId("limit-button").focus();
     showMessage("application-message", "Суммы перенесены. Можно рассчитать лимит без покупки.", "success");
@@ -531,7 +582,7 @@ function renderDecision(data) {
     card.append(planTitle);
     data.order.payment_plan.installments.forEach((item) => {
       const row = node("div", "metric-row");
-      row.append(node("span", "", "Платёж " + item.sequence_no + " · " + item.due_date));
+      row.append(node("span", "", "Платёж " + item.sequence_no + " · " + formatDateRu(item.due_date)));
       row.append(node("b", "", rubles(item.amount)));
       card.append(row);
     });
@@ -554,7 +605,7 @@ async function loadSummary() {
       : "Пока нет оплат"],
     ["Осталось внести", rubles(stats.outstanding)],
     [stats.overdue ? "Старейший долг" : "Ближайшая дата",
-      stats.next_due ? stats.next_due + " · " + rubles(stats.next_total) : "Всё оплачено"],
+      stats.next_due ? formatDateRu(stats.next_due) + " · " + rubles(stats.next_total) : "Всё оплачено"],
     ["С просрочкой сейчас", stats.overdue],
     ["Оплачено с задержкой", stats.paid_late]
   ];
@@ -659,7 +710,7 @@ const loadOrders = pagedList("orders-list", "Покупки", "/orders", 100, (r
     const planInfo = plan
       ? plan.payments_count + " платежа · " + statusLabel(plan.status)
       : statusLabel(item.status);
-    detail.append(node("span", "data-subtitle", planInfo + " · " + new Date(item.created_at).toLocaleDateString("ru-RU")));
+    detail.append(node("span", "data-subtitle", planInfo + " · " + formatDateRu(item.created_at)));
     row.append(detail);
     row.append(node("strong", "data-amount", rubles(item.total)));
     container.append(row);
@@ -676,7 +727,7 @@ const loadInstallments = pagedList("installments-list", "Платежи", "/inst
     const row = node("article", "data-row");
     const detail = node("div", "data-row-main");
     detail.append(node("strong", "", "Платёж " + item.sequence_no));
-    detail.append(node("span", "data-subtitle", item.due_date + " · " + statusLabel(item.status)));
+    detail.append(node("span", "data-subtitle", formatDateRu(item.due_date) + " · " + statusLabel(item.status)));
     row.append(detail);
     const amount = node("strong", "data-amount", rubles(item.amount));
     row.append(amount);
@@ -703,7 +754,7 @@ const loadTransactions = pagedList("transactions-list", "Операции", "/wa
     const row = node("article", "data-row");
     const detail = node("div", "data-row-main");
     detail.append(node("strong", "", labels[item.kind] || item.kind));
-    detail.append(node("span", "data-subtitle", new Date(item.created_at).toLocaleString("ru-RU")));
+    detail.append(node("span", "data-subtitle", formatDateTimeRu(item.created_at)));
     row.append(detail);
     row.append(node("strong", "data-amount " + (String(item.amount).startsWith("-") ? "negative" : "positive"), rubles(item.amount)));
     container.append(row);
@@ -720,7 +771,7 @@ const loadReminders = pagedList("reminders-list", "Напоминания", "/re
     const row = node("article", "data-row reminder-row");
     const detail = node("div", "data-row-main");
     detail.append(node("strong", "", item.kind === "upcoming" ? "Предстоящий платёж" : "Просроченный платёж"));
-    detail.append(node("span", "data-subtitle", "Канал: " + item.channel + " · " + new Date(item.scheduled_for).toLocaleString("ru-RU")));
+    detail.append(node("span", "data-subtitle", "Канал: " + channelLabel(item.channel) + " · " + formatDateTimeRu(item.scheduled_for)));
     row.append(detail);
     row.append(node("span", "status-text", reminderStatusLabel(item.status)));
     if (item.message_text) row.append(node("p", "reminder-message", item.message_text));
@@ -749,13 +800,10 @@ function validClockState(payload) {
 function renderClock() {
   const date = byId("clock-date");
   if (!date) return;
-  date.textContent = clockState
-    ? new Date(clockState.today + "T00:00:00Z").toLocaleDateString("ru-RU", {
-      day: "numeric", month: "long", year: "numeric", timeZone: "UTC"
-    })
-    : "—";
+  date.textContent = clockState ? formatDateRu(clockState.today) : "—";
   byId("clock-advance-day").disabled = clockBusy || !clockState;
   byId("clock-advance-week").disabled = clockBusy || !clockState;
+  byId("clock-reset").disabled = clockBusy || !clockState;
   byId("clock-panel").setAttribute("aria-busy", String(clockBusy));
 }
 
@@ -773,7 +821,7 @@ function syncClockApplicationDate(previousToday = null) {
     }
   }
   if (hint) {
-    hint.textContent = "Учебная дата: " + clockState.today +
+    hint.textContent = "Учебная дата: " + formatDateRu(clockState.today) +
       ". По умолчанию первый платёж предлагается через 7 дней; дату можно изменить.";
   }
 }
@@ -817,6 +865,29 @@ async function refreshClockViews() {
   return results.every(result => result.status === "fulfilled");
 }
 
+async function recoverClockAfterFailure(error, session, generation) {
+  try {
+    const loaded = await readClock(session, generation);
+    if (!loaded) return;
+    const refreshed = await refreshClockViews();
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    const message = error.status === 409
+      ? "Учебная дата изменилась в другой сессии. Текущее значение перечитано с сервера."
+      : "Ответ на изменение даты не получен. Текущая дата перечитана с сервера; действие автоматически не повторялось.";
+    showMessage("clock-message", refreshed
+      ? message
+      : message + " Некоторые списки не обновились — нажми «Обновить».", refreshed ? "success" : "error");
+  } catch (readError) {
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    clockState = null;
+    renderClock();
+    byId("application-date-hint").textContent = "Не удалось подтвердить учебную дату. Повтори загрузку даты перед новой операцией.";
+    showMessage("clock-message",
+      "Не удалось подтвердить результат изменения даты и перечитать дату: " + errorText(readError),
+      "error");
+  }
+}
+
 async function advanceClock(days) {
   if (!accessToken || !clockState || clockBusy || ![1, 7].includes(days)) return;
   const session = accessToken;
@@ -847,27 +918,49 @@ async function advanceClock(days) {
     if (error.status === 409 || error.status === 0 || error.status >= 500 ||
         error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE" ||
         error.code === "INVALID_CLOCK_RESPONSE") {
-      const previousToday = clockState?.today || null;
-      try {
-        const loaded = await readClock(session, generation);
-        if (!loaded) return;
-        const refreshed = await refreshClockViews();
-        if (session !== accessToken || generation !== clockSessionGeneration) return;
-        const message = error.status === 409
-          ? "Учебная дата изменилась в другой сессии. Текущее значение перечитано с сервера."
-          : "Ответ на перевод не получен. Текущая дата перечитана с сервера; переход автоматически не повторялся.";
-        showMessage("clock-message", refreshed
-          ? message
-          : message + " Некоторые списки не обновились — нажми «Обновить».", refreshed ? "success" : "error");
-      } catch (readError) {
-        if (session !== accessToken || generation !== clockSessionGeneration) return;
-        clockState = null;
-        renderClock();
-        byId("application-date-hint").textContent = "Не удалось подтвердить учебную дату. Повтори загрузку даты перед новой операцией.";
-        showMessage("clock-message",
-          "Не удалось подтвердить результат перевода и перечитать дату: " + errorText(readError),
-          "error");
-      }
+      await recoverClockAfterFailure(error, session, generation);
+    } else {
+      showMessage("clock-message", errorText(error), "error");
+    }
+  } finally {
+    if (session === accessToken && generation === clockSessionGeneration) {
+      clockBusy = false;
+      renderClock();
+    }
+  }
+}
+
+async function resetClock() {
+  if (!accessToken || !clockState || clockBusy) return;
+  const session = accessToken;
+  const generation = clockSessionGeneration;
+  const version = clockState.version;
+  clockReadSerial++;
+  clockBusy = true;
+  renderClock();
+  showMessage("clock-message", "Сбрасываем учебную дату…");
+  try {
+    const result = await request("/clock/me/reset", {
+      method: "POST",
+      body: JSON.stringify({ version })
+    });
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    const previousToday = clockState.today;
+    clockState = validClockState(result);
+    renderClock();
+    syncClockApplicationDate(previousToday);
+    const refreshed = await refreshClockViews();
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    showMessage("clock-message", refreshed
+      ? "Учебная дата сброшена к текущей дате UTC. График и напоминания обновлены."
+      : "Дата сброшена, но не все списки обновились. Нажми «Обновить»; сброс повторять не нужно.",
+    refreshed ? "success" : "error");
+  } catch (error) {
+    if (session !== accessToken || generation !== clockSessionGeneration) return;
+    if (error.status === 409 || error.status === 0 || error.status >= 500 ||
+        error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE" ||
+        error.code === "INVALID_CLOCK_RESPONSE") {
+      await recoverClockAfterFailure(error, session, generation);
     } else {
       showMessage("clock-message", errorText(error), "error");
     }
@@ -918,7 +1011,9 @@ async function refreshWorkspace(silent = false) {
     loadProfile(true),
     loadClock(), loadWallet(), loadProducts(), loadOrders(), loadInstallments(), loadTransactions(), loadReminders(), loadSummary()
   ];
-  if (!byId("tg-pair").disabled && !byId("tg-unpair").disabled) reads.push(loadTelegram(true));
+  if (!telegramUnavailable && !byId("tg-pair").disabled && !byId("tg-unpair").disabled) {
+    reads.push(loadTelegram(true));
+  }
   const tasks = await Promise.allSettled(reads);
   if (serial !== refreshSerial || offline || !accessToken) return;
   const failed = tasks.filter((item) => item.status === "rejected");
@@ -1023,7 +1118,7 @@ async function payInstallment(item, button) {
   if (session === accessToken) byId("payment-message").scrollIntoView({block:"nearest"});
 }
 async function enterWorkspace(token) {
-  accessToken = token;
+  rememberToken(token);
   try {
     currentUser = await request("/auth/me");
     showWorkspace();
@@ -1105,7 +1200,17 @@ function renderTelegram(linked) {
     : "Для привязки открой приложение заново через /app в личном чате с ботом и войди с паролем.";
 }
 let linkSerial = 0;
+function markTelegramUnavailable() {
+  telegramUnavailable = true;
+  byId("tg-settings").hidden = true;
+  byId("tg-pair").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
+}
+
 async function loadTelegram(reportFailure = false) {
+  if (telegramUnavailable) {
+    byId("tg-settings").hidden = true;
+    return;
+  }
   const serial = ++linkSerial;
   const session = accessToken;
   byId("tg-retry").disabled = true;
@@ -1116,12 +1221,8 @@ async function loadTelegram(reportFailure = false) {
     renderTelegram(result.linked);
   } catch (error) {
     if (serial !== linkSerial || session !== accessToken) return;
-    if (error.status === 404) {
-      if (!document.documentElement.classList.contains("mini-app")) return;
-      byId("tg-settings").hidden = false;
-      byId("tg-status").textContent = "Привязка Telegram недоступна";
-      byId("tg-hint").textContent = "На этом сервере можно входить по логину и паролю.";
-      byId("tg-retry").hidden = true;
+    if (error.status === 404 || error.code === "TELEGRAM_DISABLED") {
+      markTelegramUnavailable();
       return;
     }
     byId("tg-settings").hidden = false;
@@ -1172,6 +1273,7 @@ async function telegramAction(action) {
         ? "Не удалось подтвердить запуск. Закрой Mini App и снова открой /app в чате с ботом."
         : "Этот запуск уже использован или аккаунт связан с другим профилем. Снова открой /app и проверь привязку.";
     } else if (error.status === 404 || error.code === "TELEGRAM_DISABLED") {
+      markTelegramUnavailable();
       hint = "Вход через Telegram недоступен. Используй логин и пароль.";
     } else if (error.code === "NETWORK_ERROR") hint = errorText(error);
     showMessage(message, hint, "error");
@@ -1183,6 +1285,20 @@ for (const action of ["login", "pair", "unpair"]) {
 
 byId("show-login").addEventListener("click", () => setAuthMode("login"));
 byId("show-register").addEventListener("click", () => setAuthMode("register"));
+for (const tabId of ["show-login", "show-register"]) {
+  byId(tabId).addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const order = ["show-login", "show-register"];
+    const index = order.indexOf(tabId);
+    const target = event.key === "Home" ? order[0]
+      : event.key === "End" ? order[order.length - 1]
+      : event.key === "ArrowRight" ? order[(index + 1) % order.length]
+      : order[(index + order.length - 1) % order.length];
+    setAuthMode(target === "show-login" ? "login" : "register");
+    byId(target).focus();
+  });
+}
 
 byId("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1237,6 +1353,7 @@ byId("refresh-button").addEventListener("click", () => refreshWorkspace());
 
 byId("clock-advance-day").addEventListener("click", () => advanceClock(1));
 byId("clock-advance-week").addEventListener("click", () => advanceClock(7));
+byId("clock-reset").addEventListener("click", resetClock);
 
 byId("topup-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1284,7 +1401,7 @@ byId("limit-button").addEventListener("click", async () => {
     byId("decision-card").append(node("span", "status-pill", "Предварительный расчёт"));
     byId("decision-card").append(node("div", "limit-number", rubles(result.available_limit)));
     byId("decision-card").append(node("div", "result-meta", result.blocked_by_overdue ? "Расчётный лимит · покупки заблокированы" : "Доступный учебный лимит"));
-    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", ({no_history:"Платежей ещё нет",on_time:"Без задержек",late:"Были задержки"})[result.history_status] || result.history_status], ["Множитель истории", result.history_multiplier]].forEach(([label, value]) => {
+    [["Свободный доход", result.disposable_income], ["Базовый лимит", result.baseline_limit], ["История платежей", ({no_history:"Платежей ещё нет",on_time:"Без задержек",late:"Были задержки"})[result.history_status] || result.history_status], ["Множитель истории", formatMultiplier(result.history_multiplier)]].forEach(([label, value]) => {
       const row = node("div", "metric-row");
       row.append(node("span", "", label));
       row.append(node("b", "", ["Свободный доход", "Базовый лимит"].includes(label) ? rubles(value) : String(value)));
@@ -1435,4 +1552,9 @@ function defaultDueDate() {
   return clockState ? addCalendarDays(clockState.today, 7) : "";
 }
 setAuthMode("login");
-showAuth();
+const storedToken = readStoredToken();
+if (storedToken) {
+  void enterWorkspace(storedToken);
+} else {
+  showAuth();
+}

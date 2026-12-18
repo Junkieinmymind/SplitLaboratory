@@ -82,6 +82,7 @@ def test_browser():
                 card.scrollWidth <= card.clientWidth + 1 && card.querySelector('.pick-button').offsetHeight >= 44);
         """), f"Overflow at {width}px"
     viewport(390)
+    wait("telegramUnavailable && q('#sync-status').hidden")
     js("""
        window.syncCalls = [];
        const previous = window.fetch;
@@ -89,9 +90,9 @@ def test_browser():
        window.dispatchEvent(new Event('offline'));
        for (let i=0;i<30;i++) window.dispatchEvent(new Event('online'));
     """)
-    wait("window.syncCalls.length >= 10 && q('#sync-status').hidden")
-    assert js("return syncCalls.length===10 && syncCalls.every(pair=>pair[1]==='GET')")
-    print("Resume stress passed: 30 online signals, 10 reads, zero writes")
+    wait("window.syncCalls.length >= 9 && q('#sync-status').hidden")
+    assert js("return syncCalls.length===9 && syncCalls.every(pair=>pair[1]==='GET')")
+    print("Resume stress passed: 30 online signals, 9 reads, zero writes")
     assert js("return syncCalls.filter(pair=>pair[0].endsWith('/users/me/profile')).length===1")
     # L2: finish a delayed real request after going offline. The next profile GET fails.
     js("""
@@ -126,18 +127,29 @@ def test_browser():
         js(f"q('[data-section={section}]').click()")
         wait(f"q('#{section}').contains(document.activeElement)")
     assert js("return q('#profile-panel').open && !location.hash")
-    wait("!q('#tg-settings').hidden")
+    wait("q('#tg-settings').hidden")
     assert js("""
         return q('#profile-panel summary').nextElementSibling === q('#tg-settings')
-          && q('#tg-pair').hidden && q('#tg-unpair').hidden
-          && q('#tg-status').textContent.includes('недоступна');
+          && q('#tg-pair').hidden && q('#tg-unpair').hidden && q('#tg-retry').hidden;
     """)
-    print("Mini App navigation and catalogue passed at 8 widths from 320 to 700px")
+    js("""
+       window.tgCalls = 0;
+       window.beforeTgRefresh = window.fetch;
+       window.fetch = (url, opts) => {
+         if (String(url).endsWith('/users/me/telegram')) window.tgCalls++;
+         return beforeTgRefresh(url, opts);
+       };
+       refreshWorkspace(true).then(() => { window.tgRefreshDone = true; });
+    """)
+    wait("window.tgRefreshDone")
+    assert js("return window.tgCalls === 0 && q('#tg-settings').hidden")
+    js("window.fetch = beforeTgRefresh")
+    print("Mini App navigation and hidden unavailable Telegram card passed at 8 widths")
     js("""
        q('#profile-alias').value='Demo';
-       q('#profile-form [name=income]').value='90000';
-       q('#profile-form [name=monthly_expenses]').value='35000';
-       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-income').value='90000';
+       q('#profile-monthly-expenses').value='35000';
+       q('#profile-existing-obligations').value='10000';
        q('#profile-consent').click();
        q('#profile-save').click();
     """)
@@ -212,6 +224,7 @@ def test_browser():
     reopen("section=payments")
     wait("q('#payments').contains(document.activeElement) && !q('#installments-list button')")
     assert js("return !location.search.includes('section=') && !q('#selected-product-id').value")
+    js("q('#logout-button').click()")
     reopen("product=unavailable-item")
     wait("q('#catalog-message').textContent.includes('недоступен')")
     assert js("return !q('#selected-product-id').value && q('#catalog').contains(document.activeElement)")
@@ -237,21 +250,22 @@ def test_browser():
         """)
         wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled && !q('#clock-advance-day').disabled")
 
+    js("q('#logout-button').click()")
     enter("?source=telegram", "register")
     web = call(base + "/window/new", {"type": "tab"})["handle"]
     activate(web)
     enter("", "login")
     js("""
        q('#profile-alias').value='First';
-       q('#profile-form [name=income]').value='90000';
-       q('#profile-form [name=monthly_expenses]').value='35000';
-       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-income').value='90000';
+       q('#profile-monthly-expenses').value='35000';
+       q('#profile-existing-obligations').value='10000';
        q('#profile-consent').click();
        q('#profile-save').click();
     """)
     wait("q('#user-name').textContent==='First'")
     activate(mini)
-    wait("q('#profile-alias').value==='First' && Number(q('#profile-form [name=income]').value)===90000")
+    wait("q('#profile-alias').value==='First' && Number(q('#profile-income').value)===90000")
     js("q('#profile-alias').value='Draft'")
     activate(web)
     js("q('#profile-alias').value='Second'; q('#profile-save').click()")
@@ -286,7 +300,8 @@ def test_browser():
     wait(paid)
     activate(mini)
     wait(paid)
-    enter("?source=telegram", "login")
+    call(base + "/refresh", {})
+    wait("!q('#workspace').hidden")
     wait(paid + " && q('#profile-alias').value==='Second'")
     print("E4/E5/E7 passed: one order, four installments, one paid, two ledger entries after login")
 
