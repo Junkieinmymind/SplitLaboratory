@@ -40,35 +40,65 @@ def _reason(decision, limit, requested, disposable):
     )
 
 
-def _matches_template(text: str, template: str) -> bool:
-    """Check observable amounts and verdict markers before displaying model text."""
+_MONEY = re.compile(
+    r"(?<![\w.,])([0-9]{1,3}(?:[ \xa0\u202f][0-9]{3})+|[0-9]+)"
+    r"(?:[.,]([0-9]{1,2}))?[ \xa0\u202f]*(?:₽|руб(?:ль|ля|лей)?\b)",
+    re.IGNORECASE,
+)
+
+
+def _amounts(text: str) -> list[int] | None:
+    """Compare exact kopecks, requiring a currency for every amount."""
+    amounts = []
+
+    def collect(match):
+        rubles = int("".join(match[1].split()))
+        kopecks = int((match[2] or "").ljust(2, "0"))
+        amounts.append(rubles * 100 + kopecks)
+        return " "
+
+    remaining = _MONEY.sub(collect, text)
+    if re.search(r"\d|₽|\bруб(?:ль|ля|лей)?\b", remaining, re.IGNORECASE):
+        return None
+    return amounts
+
+
+def _rejection(text: str, template: str) -> str | None:
     if not isinstance(text, str) or not _single_sentence(text):
-        return False
-
-    def numbers(value):
-        return re.findall(r"\d+(?:[.,]\d+)?", re.sub(r"(?<=\d)[ \xa0\u202f](?=\d)", "", value).replace(",", "."))
-
-    if numbers(text) != numbers(template) or text.count("₽") != template.count("₽"):
-        return False
+        return "sentence"
+    expected = _amounts(template)
+    if not expected or _amounts(text) != expected:
+        return "amounts"
     words = text.casefold().replace("ё", "е")
     if re.search(r"[^а-я0-9 .,!?₽:;()—–«»\xa0\u202f]", words):
-        return False
-    if re.search(r"\b(?:не|нет|отказ|запрещено|обещаем|переведи|оплати|срочно)\b", words):
-        return False
-    if re.search(r"кредит|гарант|штраф|[+−-]\s*\d|не\s+(одобрен|отклонен)", words):
-        return False
-    for marker in ("одобрена", "отклонена", "хотя бы"):
-        if (marker in words) != (marker in template.casefold()):
-            return False
-    return True
+        return "characters"
+    if re.search(r"\b(?:не|нет|отказ\w*|запрещено|обещаем|переведи|оплати|срочно)\b", words):
+        return "unsafe wording"
+    if re.search(r"кредит|гарант|штраф|[+−—–-]\s*\d|не(?:одобрен|доступ|возмож|разреш)", words):
+        return "unsafe wording"
+    normalized = re.sub(r"\bразрешена\b", "одобрена", words)
+    normalized = re.sub(r"\b(?:как минимум|минимум)\b", "хотя бы", normalized)
+    markers = r"\b(?:одобрена|отклонена|хотя бы)\b"
+    if re.findall(markers, normalized) != re.findall(markers, template.casefold()):
+        return "verdict"
+    return None
+
+
+def _matches_template(text: str, template: str) -> bool:
+    return _rejection(text, template) is None
 
 
 def _explain(template: str) -> tuple[str, str]:
     if not settings.gigachat_credentials:
         return template, "template"
     try:
+        amounts = " → ".join(match[1] + (
+            "," + match[2] if match[2] and match[2] != "00" else ""
+        ) + " ₽" for match in _MONEY.finditer(template))
         prompt = (
-            "Перефразируй учебное объяснение SplitLab одним простым предложением. "
+            "Ответь только одним коротким предложением на русском языке без кавычек. "
+            "Объясни решение простыми словами. Не сокращай список сумм. "
+            f"Обязательные суммы в порядке упоминания: {amounts}. Стрелки не печатай. "
             "Сохрани все суммы в рублях со знаком ₽ в исходном порядке, слова "
             "«одобрена», «отклонена» или «хотя бы», если они есть в тексте. "
             "Не добавляй других чисел, обещаний или советов. Исходный текст:\n"
@@ -79,9 +109,10 @@ def _explain(template: str) -> tuple[str, str]:
             logging.getLogger(__name__).warning("GigaChat fallback: unavailable text")
             return template, "template_fallback"
         text = text.strip()
-        if _matches_template(text, template):
+        reason = _rejection(text, template)
+        if reason is None:
             return text, "gigachat"
-        logging.getLogger(__name__).warning("GigaChat fallback: rejected wording or amounts")
+        logging.getLogger(__name__).warning("GigaChat fallback: rejected %s", reason)
     except Exception:
         # Keep the application available during SDK or network failures.
         pass

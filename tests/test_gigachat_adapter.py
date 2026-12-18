@@ -113,3 +113,35 @@ def test_diagnostics_do_not_log_sdk_payload(monkeypatch, caplog):
     assert "category=OSError" in caplog.text
     for marker in ("sensitive-response", "private-prompt", "offline-test"):
         assert marker not in caplog.text
+
+
+@pytest.mark.parametrize("price", ["8 000 ₽", "8\u00a0000,00 ₽", "8\u202f000,0 рубля", "8000 рублей"])
+def test_accept_equivalent_amounts_and_verdict(monkeypatch, price):
+    monkeypatch.setattr(explain, "settings", enabled())
+    reply = f"Покупка на {price} разрешена, поскольку из остатка 45 000 ₽ доступно 10 100 ₽."
+    with patch.object(explain, "complete", return_value=reply):
+        assert asyncio.run(explain.explain_async(example())) == (reply, "gigachat")
+
+
+def test_compare_kopecks_without_rounding():
+    original = "Покупка на 8000.50 ₽ одобрена."
+    assert explain._matches_template("Покупка на 8 000,5 ₽ одобрена.", original)
+    for value in ("8000", "8000.49", "8000.51", "8000.500", "8 00 0.50", "−8000.50"):
+        assert not explain._matches_template(f"Покупка на {value} ₽ одобрена.", original)
+
+
+@pytest.mark.parametrize("replacement", [
+    "8 000,01 ₽", "8 000 ₽ из 9", "8 000 ₽ ₽", "10 100 ₽", "8 000", "8 000 долларов",
+])
+def test_money_mismatch_is_rejected(replacement):
+    original = explain.template_explanation_minor(example())
+    assert not explain._matches_template(original.replace("8000.00 ₽", replacement), original)
+
+
+def test_wrong_decision_and_changed_minimum_are_rejected():
+    original = explain.template_explanation_minor(example())
+    for verdict in ("не разрешена", "отклонена", "неодобрена", "одобрена, но недоступна"):
+        assert not explain._matches_template(original.replace("одобрена", verdict), original)
+    minimum = "Доступно 0 ₽, нужно хотя бы 1 000 ₽."
+    assert explain._matches_template("Доступно 0 рублей, нужно минимум 1000 ₽.", minimum)
+    assert not explain._matches_template("Доступно 0 рублей, нужно минимум 1001 ₽.", minimum)
