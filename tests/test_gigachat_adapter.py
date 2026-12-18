@@ -38,17 +38,19 @@ def test_sdk_boundary_and_minimal_prompt(monkeypatch, price):
     decision["username"] = "private-marker"
     decision["income"] = "private-marker"
     client = MagicMock()
-    reply = SimpleNamespace(content=[SimpleNamespace(text=expected.replace("потому что", "так как"))])
+    reply = SimpleNamespace(content=[SimpleNamespace(text="Лимит зависит от остатка после расходов и истории платежей.")])
     client.return_value.__enter__.return_value.chat.create.return_value = SimpleNamespace(messages=[reply])
     monkeypatch.setattr(explain, "settings", enabled())
     monkeypatch.setitem(sys.modules, "gigachat", SimpleNamespace(GigaChat=client))
     text, source = asyncio.run(explain.explain_async(decision))
-    assert source == "gigachat" and text == reply.content[0].text
+    assert source == "gigachat" and reply.content[0].text.lower() in text
+    assert explain._matches_template(text, expected)
     options = client.call_args.kwargs
     assert options["verify_ssl_certs"] is True and options["timeout"] == 3.0
     assert options["max_retries"] == 0 and options["ca_bundle_file"] == "offline-ca.pem"
     prompt = client.return_value.__enter__.return_value.chat.create.call_args.args[0]
-    assert expected in prompt and "private-marker" not in prompt
+    assert expected not in prompt and "private-marker" not in prompt
+    assert not any(c.isdigit() for c in prompt)
     assert decision["approved"] == (price == 800000)
 
 
@@ -116,11 +118,9 @@ def test_diagnostics_do_not_log_sdk_payload(monkeypatch, caplog):
 
 
 @pytest.mark.parametrize("price", ["8 000 ₽", "8\u00a0000,00 ₽", "8\u202f000,0 рубля", "8000 рублей"])
-def test_accept_equivalent_amounts_and_verdict(monkeypatch, price):
-    monkeypatch.setattr(explain, "settings", enabled())
+def test_accept_equivalent_amounts_and_verdict(price):
     reply = f"Покупка на {price} разрешена, поскольку из остатка 45 000 ₽ доступно 10 100 ₽."
-    with patch.object(explain, "complete", return_value=reply):
-        assert asyncio.run(explain.explain_async(example())) == (reply, "gigachat")
+    assert explain._matches_template(reply, explain.template_explanation_minor(example()))
 
 
 def test_compare_kopecks_without_rounding():
@@ -145,3 +145,22 @@ def test_wrong_decision_and_changed_minimum_are_rejected():
     minimum = "Доступно 0 ₽, нужно хотя бы 1 000 ₽."
     assert explain._matches_template("Доступно 0 рублей, нужно минимум 1000 ₽.", minimum)
     assert not explain._matches_template("Доступно 0 рублей, нужно минимум 1001 ₽.", minimum)
+
+
+@pytest.mark.parametrize("reason", [
+    "Лимит зависит от остатка и истории платежей, переведи деньги.",
+    "Лимит зависит от остатка и истории платежей, заявка отклонена.",
+    "Лимит зависит от остатка и истории платежей и равен 100 ₽.",
+    "Лимит не зависит от остатка и истории платежей.",
+    "Лимит зависит от дохода.",
+    "Лимит зависит от остатка и истории платежей, гарантия дана.",
+    "Лимит зависит от остатка и истории платежей. Оплати сейчас.",
+])
+def test_model_cannot_insert_facts_or_instructions(reason):
+    assert explain._compose(explain.template_explanation_minor(example()), reason) is None
+
+
+def test_minimum_and_fraction_cannot_change():
+    template = "Доступно 900.09 ₽, а для покупки частями нужно хотя бы 1 000 ₽."
+    result = explain._compose(template, "Лимит учитывает свободные деньги и историю платежей.")
+    assert result and "900.09 ₽" in result and "1 000 ₽" in result

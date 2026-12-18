@@ -212,7 +212,7 @@ def test_calendar_http_boundaries(tmp_path, monkeypatch, start, step, end):
 def test_miniapp_explanation_and_invalid_date(tmp_path, monkeypatch):
     from unittest.mock import Mock
 
-    answer = "Покупка на 8 000 ₽ одобрена, так как при остатке 45 000 ₽ ваш лимит составляет 10 100 ₽."
+    answer = "Лимит зависит от свободного остатка и истории платежей."
     complete = Mock(return_value=answer)
     monkeypatch.setattr(explanations, "settings",
                         replace(explanations.settings, gigachat_credentials="offline-test"))
@@ -230,7 +230,8 @@ def test_miniapp_explanation_and_invalid_date(tmp_path, monkeypatch):
         assert response.status_code == 201
         result = response.json()
         assert result["explanation_source"] == "llm"
-        assert result["explanation"] == answer
+        assert answer.lower() in result["explanation"]
+        assert "8000.00 ₽" in result["explanation"] and "10100.00 ₽" in result["explanation"]
         again = client.post(endpoint, headers=headers, json=body)
         assert again.json()["decision"] == result["decision"]
         complete.assert_called_once()
