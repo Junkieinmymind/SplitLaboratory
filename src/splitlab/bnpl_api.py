@@ -55,6 +55,7 @@ from splitlab.models import (
 )
 from splitlab.schemas import (
     ClockAdvanceRequest,
+    ClockResetRequest,
     ClockResponse,
     CustomProductCreateRequest,
     PaymentPlanIntervalRequest,
@@ -86,7 +87,9 @@ CATALOG_CATEGORIES = {"Электроника", "Аксессуары", "Обу�
 
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail=code)
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}
+    )
 
 
 def _parse_query_money(value: str, field_name: str) -> int:
@@ -271,6 +274,29 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             if clock.today > date.max - timedelta(days=payload.days):
                 raise HTTPException(status_code=422, detail="VALIDATION_ERROR")
             today = clock.today + timedelta(days=payload.days)
+            version = clock.version + 1
+            changed = await current.using_db(connection).update(
+                today=today, version=version, updated_at=datetime.now(UTC)
+            )
+            if changed != 1:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            await timeline.sync_schedule(
+                user.user_id, connection, now=datetime.combine(today, time.min, tzinfo=UTC)
+            )
+        return ClockResponse(today=today, version=version)
+
+    @router.post("/clock/me/reset", response_model=ClockResponse)
+    async def reset_clock(
+        payload: ClockResetRequest, user: User = Depends(current_user_dependency)
+    ):
+        async with in_transaction() as connection:
+            if not await timeline.clock_available(connection):
+                raise HTTPException(status_code=503, detail="CLOCK_MIGRATION_REQUIRED")
+            current = PersonalClock.filter(user_id=user.user_id, version=payload.version)
+            clock = await current.using_db(connection).first()
+            if clock is None:
+                raise HTTPException(status_code=409, detail="VERSION_CONFLICT")
+            today = datetime.now(UTC).date()
             version = clock.version + 1
             changed = await current.using_db(connection).update(
                 today=today, version=version, updated_at=datetime.now(UTC)
@@ -1005,7 +1031,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
             if not unpaid:
                 raise _error(409, "PLAN_NOT_ACTIVE", "Payment plan is completed")
             if paid:
-                anchor = paid[-1].due_date
+                anchor = max(item.due_date for item in paid)
                 due_dates = [
                     anchor + timedelta(days=payload.interval_days * offset)
                     for offset in range(1, len(unpaid) + 1)
@@ -1252,22 +1278,35 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
     return router
 
 
+LEGACY_CATALOGUE_DESCRIPTION = "Вымышленный товар для учебной демонстрации."
+
+
 async def seed_catalogue() -> None:
-    """Add missing synthetic catalogue rows without overwriting existing snapshots."""
+    """Add missing catalogue rows and fill only untouched legacy descriptions."""
     from pathlib import Path
 
     catalogue_file = Path(__file__).resolve().parent / "data" / "products.json"
     products = json.loads(catalogue_file.read_text(encoding="utf-8"))
     for source in products:
-        exists = await Product.filter(product_id=source["id"]).exists()
-        if not exists:
+        description = source.get("description") or LEGACY_CATALOGUE_DESCRIPTION
+        product = await Product.filter(product_id=source["id"]).first()
+        if product is None:
             await Product.create(
                 product_id=source["id"],
                 name=source["name"],
-                description="Вымышленный товар для учебной демонстрации.",
+                description=description,
                 category=source["category"],
                 price_minor=int(source["price"]) * 100,
                 is_active=True,
+            )
+            continue
+        current = (product.description or "").strip()
+        if (
+            description != LEGACY_CATALOGUE_DESCRIPTION
+            and current in {"", LEGACY_CATALOGUE_DESCRIPTION}
+        ):
+            await Product.filter(product_id=source["id"]).update(
+                description=description, updated_at=datetime.now(UTC)
             )
 
 

@@ -85,6 +85,7 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
         unauthenticated = client.get("/api/v1/wallets/me")
         assert unauthenticated.status_code == 401
         assert unauthenticated.json()["error"]["code"] == "UNAUTHORIZED"
+        assert unauthenticated.json()["error"]["message"] == "Требуется действующая авторизация."
         assert unauthenticated.headers.get("X-Request-ID")
 
         catalogue = client.get("/api/v1/products", headers=headers)
@@ -95,6 +96,13 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
         wallet = client.get("/api/v1/wallets/me", headers=headers)
         assert wallet.status_code == 200
         assert wallet.json()["balance"] == "0.00"
+
+        missing_profile = client.get("/api/v1/underwriting/me/limit", headers=headers)
+        assert missing_profile.status_code == 422
+        assert missing_profile.json()["error"]["code"] == "PROFILE_REQUIRED"
+        assert missing_profile.json()["error"]["message"] == (
+            "Передайте синтетический профиль или сохраните его с явным согласием."
+        )
 
         limit = client.get(
             "/api/v1/underwriting/me/limit",
@@ -170,6 +178,7 @@ def test_complete_virtual_bnpl_flow_and_active_overdue_gate(tmp_path) -> None:
         )
         assert foreign_order.status_code == 404
         assert foreign_order.json()["error"]["code"] == "NOT_FOUND"
+        assert foreign_order.json()["error"]["message"] == "Запрошенный объект не найден."
 
         plans = client.get("/api/v1/payment-plans", headers=headers)
         assert plans.status_code == 200
@@ -252,6 +261,9 @@ def test_money_boundary_rejects_json_numbers_and_supports_fractional_risk_inputs
         )
         assert numeric_topup.status_code == 422
         assert numeric_topup.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert numeric_topup.json()["error"]["message"] == (
+            "Запрос не прошёл проверку формата и ограничений."
+        )
 
         fractional_profile = client.get(
             "/api/v1/underwriting/me/limit",

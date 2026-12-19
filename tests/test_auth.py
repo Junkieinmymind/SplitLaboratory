@@ -315,6 +315,9 @@ def test_synthetic_profile_requires_opt_in_and_can_be_revoked(tmp_path) -> None:
         )
         assert without_consent.status_code == 422
         assert without_consent.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert without_consent.json()["error"]["message"] == (
+            "Запрос не прошёл проверку формата и ограничений."
+        )
 
         granted = client.patch(
             "/api/v1/users/me",

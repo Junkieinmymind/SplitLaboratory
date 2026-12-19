@@ -126,18 +126,29 @@ def test_browser():
         js(f"q('[data-section={section}]').click()")
         wait(f"q('#{section}').contains(document.activeElement)")
     assert js("return q('#profile-panel').open && !location.hash")
-    wait("!q('#tg-settings').hidden")
+    wait("q('#tg-settings').hidden")
     assert js("""
         return q('#profile-panel summary').nextElementSibling === q('#tg-settings')
-          && q('#tg-pair').hidden && q('#tg-unpair').hidden
-          && q('#tg-status').textContent.includes('недоступна');
+          && q('#tg-pair').hidden && q('#tg-unpair').hidden && q('#tg-retry').hidden;
     """)
-    print("Mini App navigation and catalogue passed at 8 widths from 320 to 700px")
+    js("""
+       window.tgCalls = 0;
+       window.beforeTgRefresh = window.fetch;
+       window.fetch = (url, opts) => {
+         if (String(url).endsWith('/users/me/telegram')) window.tgCalls++;
+         return window.beforeTgRefresh(url, opts);
+       };
+       refreshWorkspace(true).then(() => { window.tgRefreshDone = true; });
+    """)
+    wait("window.tgRefreshDone")
+    assert js("return window.tgCalls === 0 && q('#tg-settings').hidden")
+    js("window.fetch = window.beforeTgRefresh; delete window.beforeTgRefresh")
+    print("Mini App navigation and hidden unavailable Telegram card passed at 8 widths")
     js("""
        q('#profile-alias').value='Demo';
-       q('#profile-form [name=income]').value='90000';
-       q('#profile-form [name=monthly_expenses]').value='35000';
-       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-income').value='90000';
+       q('#profile-monthly-expenses').value='35000';
+       q('#profile-existing-obligations').value='10000';
        q('#profile-consent').click();
        q('#profile-save').click();
     """)
@@ -237,21 +248,24 @@ def test_browser():
         """)
         wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled && !q('#clock-advance-day').disabled")
 
+    # Finish the previous browser_demo scenario before registering a separate account.
+    js("q('#logout-button').click()")
+    wait("q('#workspace').hidden")
     enter("?source=telegram", "register")
     web = call(base + "/window/new", {"type": "tab"})["handle"]
     activate(web)
     enter("", "login")
     js("""
        q('#profile-alias').value='First';
-       q('#profile-form [name=income]').value='90000';
-       q('#profile-form [name=monthly_expenses]').value='35000';
-       q('#profile-form [name=existing_obligations]').value='10000';
+       q('#profile-income').value='90000';
+       q('#profile-monthly-expenses').value='35000';
+       q('#profile-existing-obligations').value='10000';
        q('#profile-consent').click();
        q('#profile-save').click();
     """)
     wait("q('#user-name').textContent==='First'")
     activate(mini)
-    wait("q('#profile-alias').value==='First' && Number(q('#profile-form [name=income]').value)===90000")
+    wait("q('#profile-alias').value==='First' && Number(q('#profile-income').value)===90000")
     js("q('#profile-alias').value='Draft'")
     activate(web)
     js("q('#profile-alias').value='Second'; q('#profile-save').click()")

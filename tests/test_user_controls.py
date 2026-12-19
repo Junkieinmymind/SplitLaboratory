@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -107,6 +109,21 @@ def test_custom_product_is_private_and_can_back_an_application(tmp_path) -> None
             json={"name": "   ", "price": "100.00"},
         )
         assert blank.status_code == 422
+        for index in range(19):
+            extra = client.post(
+                "/api/v1/products/custom",
+                headers=owner,
+                json={"name": f"Свой товар {index}", "price": "100.00"},
+            )
+            assert extra.status_code == 201, extra.text
+        limit = client.post(
+            "/api/v1/products/custom",
+            headers=owner,
+            json={"name": "Сверх лимита", "price": "100.00"},
+        )
+        assert limit.status_code == 409
+        assert limit.json()["error"]["code"] == "CUSTOM_PRODUCT_LIMIT"
+        assert limit.json()["error"]["message"] == "Достигнут лимит собственных товаров."
 
 
 def test_payment_interval_edit_reschedules_only_unpaid_installments(tmp_path) -> None:
@@ -205,6 +222,143 @@ def test_payment_interval_edit_reschedules_only_unpaid_installments(tmp_path) ->
             "pending",
             "pending",
         ]
+
+
+def test_interval_edit_recreates_cancelled_upcoming_reminder(tmp_path) -> None:
+    db = tmp_path / "interval-reminders.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "interval_reminder_owner")
+        today = client.get("/api/v1/clock/me", headers=headers).json()["today"]
+        created = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": PROFILE,
+                "first_due_date": today,
+            },
+        )
+        assert created.status_code == 201, created.text
+        plan = created.json()["order"]["payment_plan"]
+        first_id, second_id = [
+            item["installment_id"] for item in plan["installments"][:2]
+        ]
+        alerts = "/api/v1/reminders?status=pending"
+
+        def pending_kinds():
+            response = client.get(alerts, headers=headers)
+            assert response.status_code == 200, response.text
+            return [
+                (row["installment_id"], row["kind"])
+                for row in response.json()["items"]
+            ]
+
+        assert pending_kinds() == [(first_id, "upcoming")]
+        topup = client.post(
+            "/api/v1/wallets/me/topup",
+            headers=headers,
+            json={"amount": "8000.00", "idempotency_key": "interval-reminder-topup"},
+        )
+        assert topup.status_code == 201, topup.text
+        paid = client.post(
+            f"/api/v1/installments/{first_id}/pay",
+            headers=headers | {"Idempotency-Key": "interval-reminder-pay"},
+        )
+        assert paid.status_code == 200, paid.text
+        assert pending_kinds() == []
+        for days, version in ((7, 1), (1, 2)):
+            advanced = client.post(
+                "/api/v1/clock/me/advance",
+                headers=headers,
+                json={"days": days, "version": version},
+            )
+            assert advanced.status_code == 200, advanced.text
+        assert pending_kinds() == [(second_id, "overdue")]
+
+        rescheduled = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval",
+            headers=headers,
+            json={"interval_days": 10, "version": plan["version"]},
+        )
+        assert rescheduled.status_code == 200, rescheduled.text
+        second = rescheduled.json()["installments"][1]
+        assert second["status"] == "pending"
+        assert second["due_date"] == (
+            datetime.fromisoformat(today) + timedelta(days=10)
+        ).date().isoformat()
+        # The installment is back inside the two-day upcoming window, so a
+        # fresh reminder must replace the cancelled one from the overdue state.
+        assert pending_kinds() == [(second_id, "upcoming")]
+
+
+def test_interval_edit_after_out_of_order_payments_stays_chronological(
+    tmp_path,
+) -> None:
+    db = tmp_path / "out-of-order.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "out_of_order_owner")
+        today = client.get("/api/v1/clock/me", headers=headers).json()["today"]
+        created = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": PROFILE,
+                "first_due_date": today,
+            },
+        )
+        assert created.status_code == 201, created.text
+        plan = created.json()["order"]["payment_plan"]
+        topup = client.post(
+            "/api/v1/wallets/me/topup",
+            headers=headers,
+            json={"amount": "8000.00", "idempotency_key": "out-of-order-topup"},
+        )
+        assert topup.status_code == 201, topup.text
+
+        second_id = plan["installments"][1]["installment_id"]
+        paid_second = client.post(
+            f"/api/v1/installments/{second_id}/pay",
+            headers=headers | {"Idempotency-Key": "out-of-order-second"},
+        )
+        assert paid_second.status_code == 200, paid_second.text
+        first_edit = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval",
+            headers=headers,
+            json={"interval_days": 10, "version": plan["version"]},
+        )
+        assert first_edit.status_code == 200, first_edit.text
+        assert first_edit.json()["interval_days"] == 10
+
+        first_id = first_edit.json()["installments"][0]["installment_id"]
+        paid_first = client.post(
+            f"/api/v1/installments/{first_id}/pay",
+            headers=headers | {"Idempotency-Key": "out-of-order-first"},
+        )
+        assert paid_first.status_code == 200, paid_first.text
+        second_edit = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval",
+            headers=headers,
+            json={"interval_days": 1, "version": first_edit.json()["version"]},
+        )
+        assert second_edit.status_code == 200, second_edit.text
+        result = second_edit.json()
+        assert result["interval_days"] == 1
+        due_dates = [item["due_date"] for item in result["installments"]]
+        paid_due = max(due_dates[:2])
+        assert due_dates[:2] == [
+            (datetime.fromisoformat(today) + timedelta(days=17)).date().isoformat(),
+            (datetime.fromisoformat(today) + timedelta(days=7)).date().isoformat(),
+        ]
+        assert due_dates[2:] == [
+            (datetime.fromisoformat(paid_due) + timedelta(days=1)).date().isoformat(),
+            (datetime.fromisoformat(paid_due) + timedelta(days=2)).date().isoformat(),
+        ]
+        detail = client.get(
+            f"/api/v1/payment-plans/{plan['plan_id']}", headers=headers
+        )
+        assert detail.status_code == 200
+        assert detail.json()["interval_days"] == 1
 
 
 def test_application_delete_rules_and_idempotency_replay(tmp_path) -> None:
@@ -306,10 +460,65 @@ def test_application_delete_rules_and_idempotency_replay(tmp_path) -> None:
         )
         assert blocked.status_code == 409
         assert blocked.json()["error"]["code"] == "APPLICATION_HAS_PAYMENTS"
+        assert blocked.json()["error"]["message"] == (
+            "Нельзя удалить заявку с оплаченными платежами."
+        )
         assert client.get(
             f"/api/v1/underwriting/applications/{paid_application_id}", headers=owner
         ).status_code == 200
         assert installment_id  # keep the original id referenced for clarity
+
+
+def test_payment_plan_error_codes_are_localized(tmp_path) -> None:
+    db = tmp_path / "plan-errors.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        owner = _register_and_login(client, "plan_error_owner")
+        guest = _register_and_login(client, "plan_error_guest")
+        first = client.post(
+            "/api/v1/underwriting/applications",
+            headers=owner,
+            json={"product_id": "headphones", "profile": PROFILE},
+        )
+        second = client.post(
+            "/api/v1/underwriting/applications",
+            headers=guest,
+            json={"product_id": "keyboard", "profile": PROFILE},
+        )
+        assert first.status_code == 201, first.text
+        assert second.status_code == 201, second.text
+        first_plan = first.json()["order"]["payment_plan"]
+        second_plan = second.json()["order"]["payment_plan"]
+        with closing(sqlite3.connect(db)) as connection:
+            connection.execute(
+                "UPDATE payment_plans SET status='completed' WHERE plan_id=?",
+                (first_plan["plan_id"],),
+            )
+            connection.execute(
+                "DELETE FROM installments WHERE plan_id=?",
+                (second_plan["plan_id"],),
+            )
+            connection.commit()
+
+        completed = client.patch(
+            f"/api/v1/payment-plans/{first_plan['plan_id']}/interval",
+            headers=owner,
+            json={"interval_days": 14, "version": first_plan["version"]},
+        )
+        assert completed.status_code == 409
+        assert completed.json()["error"]["code"] == "PLAN_NOT_ACTIVE"
+        assert completed.json()["error"]["message"] == (
+            "График платежей неактивен или уже завершён."
+        )
+        broken = client.patch(
+            f"/api/v1/payment-plans/{second_plan['plan_id']}/interval",
+            headers=guest,
+            json={"interval_days": 14, "version": second_plan["version"]},
+        )
+        assert broken.status_code == 409
+        assert broken.json()["error"]["code"] == "INVALID_PAYMENT_PLAN"
+        assert broken.json()["error"]["message"] == (
+            "У графика платежей нет платежей для изменения."
+        )
 
 
 def test_user_control_frontend_contract(tmp_path) -> None:

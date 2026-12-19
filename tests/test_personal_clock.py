@@ -14,6 +14,7 @@ from splitlab.migrate import CLOCK_V1, LEGACY, migrate, schema
 
 CLOCK = "/api/v1/clock/me"
 ADVANCE = CLOCK + "/advance"
+RESET = CLOCK + "/reset"
 STEP = {"days": 1, "version": 1}
 PROFILE = {"income": "90000.00", "monthly_expenses": "35000.00",
            "existing_obligations": "10000.00"}
@@ -52,10 +53,12 @@ def test_clock_is_explicit_strict_owner_scoped_and_persistent(tmp_path):
     with TestClient(_app(path)) as client:
         assert client.get(CLOCK).status_code == 401
         assert client.post(ADVANCE, json=STEP).status_code == 401
+        assert client.post(RESET, json={"version": 1}).status_code == 401
         owner = _account(client, "clock_owner")
         other = _account(client, "clock_other")
         assert client.get("/api/v1/installments", headers=owner).status_code == 200
         assert client.post(ADVANCE, headers=owner, json=STEP).status_code == 409
+        assert client.post(RESET, headers=owner, json={"version": 1}).status_code == 409
         with closing(sqlite3.connect(path)) as db:
             assert schema(db, include_extensions=True)["personal_clocks_v1"] == CLOCK_V1
             assert db.execute("SELECT COUNT(*) FROM personal_clocks_v1").fetchone() == (0,)
@@ -70,12 +73,33 @@ def test_clock_is_explicit_strict_owner_scoped_and_persistent(tmp_path):
         for extra in ({"version": True}, {"version": 0}, {"version": "1"}, {"user_id": "other"},
                       {"today": "2030-01-01"}, {"status": "paid"}):
             assert client.post(ADVANCE, headers=owner, json=STEP | extra).status_code == 422
+        for bad_reset in (
+            {"version": 0},
+            {"version": -1},
+            {"version": True},
+            {"version": False},
+            {"version": "1"},
+            {"version": 1.0},
+            {"version": None},
+            {"version": 2**63},
+            {},
+            {"version": 1, "user_id": "other"},
+            {"version": 1, "today": "2030-01-01"},
+            {"version": 1, "days": 1},
+        ):
+            response = client.post(RESET, headers=owner, json=bad_reset)
+            assert response.status_code == 422
+            error = response.json()["error"]
+            assert error["code"] == "VALIDATION_ERROR"
+            assert error["message"] and error["message"] != "VALIDATION_ERROR"
         assert client.get(CLOCK, headers=owner).json() == start
         assert client.post(ADVANCE, headers=owner, json=STEP).json() == {
             "today": (today + timedelta(days=1)).isoformat(), "version": 2,
         }
         stale = client.post(ADVANCE, headers=owner, json=STEP)
-        assert stale.status_code == 409 and stale.json()["error"]["code"] == "VERSION_CONFLICT"
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "VERSION_CONFLICT"
+        assert stale.json()["error"]["message"] == "Объект изменён другим действием."
         final = client.post(ADVANCE, headers=owner, json={"days": 7, "version": 2}).json()
         assert final == {"today": (today + timedelta(days=8)).isoformat(), "version": 3}
         assert client.get(CLOCK, headers=other).json() == guest_date
@@ -115,6 +139,91 @@ def test_advance_commits_overdue_and_reminder_before_next_read(tmp_path):
                           headers=owner | {"Idempotency-Key": "clock-late"})
         assert pay.json()["installment_status"] == "paid_late"
         assert client.get(alerts, headers=owner).json()["total"] == 0
+
+
+def test_reset_returns_real_utc_date_keeps_overdue_and_is_owner_scoped(tmp_path, monkeypatch):
+    from splitlab import bnpl_api
+
+    class FixedDate:
+        @staticmethod
+        def now(tz=None):
+            return datetime(2026, 12, 19, 12, 0, tzinfo=tz or UTC)
+
+        @staticmethod
+        def combine(day, moment, tzinfo=None):
+            return datetime.combine(day, moment, tzinfo=tzinfo)
+
+    path = tmp_path / "reset.sqlite3"
+    with TestClient(_app(path)) as client:
+        owner = _account(client, "reset_owner")
+        other = _account(client, "reset_other")
+        with monkeypatch.context() as patch:
+            patch.setattr(bnpl_api, "datetime", FixedDate)
+            start = client.get(CLOCK, headers=owner).json()
+            other_start = client.get(CLOCK, headers=other).json()
+            assert start == {"today": "2026-12-19", "version": 1}
+            assert other_start == {"today": "2026-12-19", "version": 1}
+            part = _due_today(client, owner, "2026-12-19")
+            other_part = _due_today(client, other, "2026-12-19")
+            advanced = client.post(ADVANCE, headers=owner, json={"days": 7, "version": 1})
+            assert advanced.json() == {"today": "2026-12-26", "version": 2}
+
+            def status(installment_id):
+                with closing(sqlite3.connect(path)) as db:
+                    return db.execute(
+                        "SELECT status FROM installments WHERE installment_id=?",
+                        (installment_id,),
+                    ).fetchone()[0]
+
+            assert status(part) == "overdue"
+            assert status(other_part) == "pending"
+            stale = client.post(RESET, headers=owner, json={"version": 1})
+            assert stale.status_code == 409
+            assert stale.json()["error"]["code"] == "VERSION_CONFLICT"
+            reset = client.post(RESET, headers=owner, json={"version": 2})
+            assert reset.status_code == 200
+            assert reset.json() == {"today": "2026-12-19", "version": 3}
+            # Reset moves the calendar back to UTC "today" but never rolls
+            # an already overdue installment or paid status backwards.
+            assert status(part) == "overdue"
+            assert status(other_part) == "pending"
+            assert client.get(CLOCK, headers=other).json() == other_start
+            again = client.post(RESET, headers=owner, json={"version": 3})
+            assert again.json() == {"today": "2026-12-19", "version": 4}
+
+
+def test_reset_sync_failure_rolls_back_clock_and_schedule(tmp_path, monkeypatch):
+    path = tmp_path / "reset-rollback.sqlite3"
+    with TestClient(_app(path), raise_server_exceptions=False) as client:
+        owner = _account(client, "reset_rollback_owner")
+        start = client.get(CLOCK, headers=owner).json()
+        _due_today(client, owner, start["today"])
+        advanced = client.post(ADVANCE, headers=owner, json=STEP)
+        assert advanced.status_code == 200
+
+        def rows():
+            with closing(sqlite3.connect(path)) as db:
+                return [db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+                        for table in ("personal_clocks_v1", "installments", "reminders")]
+
+        original = timeline.sync_schedule
+        reached = []
+
+        async def fail(user_id, connection, *, now):
+            await original(user_id, connection, now=now)
+            reached.append(now)
+            raise RuntimeError("synthetic reset reconciliation failure")
+
+        before = rows()
+        with monkeypatch.context() as patch:
+            patch.setattr(timeline, "sync_schedule", fail)
+            response = client.post(
+                RESET, headers=owner, json={"version": advanced.json()["version"]}
+            )
+            assert response.status_code == 500
+        assert len(reached) == 1
+        assert rows() == before
+        assert client.get(CLOCK, headers=owner).json() == advanced.json()
 
 
 def test_sync_failure_rolls_back_even_after_writes(tmp_path, monkeypatch):
@@ -175,9 +284,11 @@ def test_v1_requires_explicit_offline_upgrade(tmp_path):
         headers = _account(client, "legacy_owner")
         assert client.get("/api/v1/installments", headers=headers).status_code == 200
         assert client.get(CLOCK, headers=headers).status_code == 503
+        assert client.post(RESET, headers=headers, json={"version": 1}).status_code == 503
     migrate(core, upgraded, with_clock=True)
     with TestClient(_app(upgraded)) as client:
         assert client.get(CLOCK, headers=headers).json()["version"] == 1
+        assert client.post(RESET, headers=headers, json={"version": 1}).json()["version"] == 2
 
 
 @pytest.mark.parametrize(("start", "step", "end"), [
@@ -222,7 +333,11 @@ def test_miniapp_explanation_and_invalid_date(tmp_path, monkeypatch):
         today = client.get(CLOCK, headers=headers).json()["today"]
         endpoint = "/api/v1/underwriting/applications"
         body = {"profile": PROFILE, "product_id": "headphones", "first_due_date": "2000-01-01"}
-        assert client.post(endpoint, headers=headers, json=body).status_code == 422
+        invalid = client.post(endpoint, headers=headers, json=body)
+        assert invalid.status_code == 422
+        invalid_error = invalid.json()["error"]
+        assert invalid_error["code"] == "VALIDATION_ERROR"
+        assert invalid_error["message"] == "Запрос не прошёл проверку формата и ограничений."
         complete.assert_not_called()
         body["first_due_date"] = today
         headers["Idempotency-Key"] = "clock-explanation-demo"
