@@ -338,6 +338,67 @@ SCENARIO = """
   await restoreSession();
   check(!readStoredToken() && byId('workspace').hidden && byId('session-recovery').hidden, 'expired token removed');
   check(launchData==='fresh-launch' && !byId('tg-login').hidden, 'fresh Telegram launch preserved');
+  // Silent auto-login on Mini App reopen.
+  rememberToken(null);
+  accessToken = null;
+  telegramUnavailable = false;
+  launchData = 'reopen-launch';
+  byId('tg-login').hidden = byId('tg-login-hint').hidden = false;
+  window.fetch = async (url, options) => {
+    if (url.endsWith('/auth/telegram')) {
+      return {ok:true, json:async () => ({access_token:'tg-jwt'})};
+    }
+    return defaultFetch(url, options);
+  };
+  await restoreSession();
+  check(!byId('workspace').hidden && readStoredToken()==='tg-jwt' && !launchData, 'silent telegram auto-login');
+  byId('logout-button').click();
+  // Silent auto-login when Telegram is not linked yet.
+  rememberToken(null);
+  accessToken = null;
+  telegramUnavailable = false;
+  launchData = 'unlinked-launch';
+  byId('tg-login').hidden = byId('tg-login-hint').hidden = false;
+  window.fetch = async (url) => {
+    if (url.endsWith('/auth/telegram')) {
+      return {ok:false, status:400, json:async () => ({error:{code:'TELEGRAM_NOT_LINKED'}})};
+    }
+    throw Error('unexpected fetch ' + url);
+  };
+  await restoreSession();
+  check(byId('workspace').hidden && byId('tg-login').hidden && launchData==='unlinked-launch', 'auto-login unlinked fallback');
+  check(!byId('auth-message').classList.contains('error'), 'auto-login unlinked is not an error');
+  // Transient /auth/me 503 after successful /auth/telegram keeps token for recovery.
+  rememberToken(null);
+  accessToken = null;
+  telegramUnavailable = false;
+  launchData = 'consumed-launch';
+  byId('tg-login').hidden = byId('tg-login-hint').hidden = false;
+  window.fetch = async (url) => {
+    if (url.endsWith('/auth/telegram')) {
+      return {ok:true, json:async () => ({access_token:'tg-recovery-jwt'})};
+    }
+    if (url.endsWith('/auth/me')) {
+      return {ok:false, status:503, json:async () => ({})};
+    }
+    throw Error('unexpected fetch ' + url);
+  };
+  await restoreSession();
+  check(!launchData && accessToken===null && readStoredToken()==='tg-recovery-jwt', 'telegram token saved on transient /auth/me failure');
+  check(byId('workspace').hidden && !byId('session-recovery').hidden && !byId('auth-section').inert, 'telegram recovery ui shown');
+  window.fetch = defaultFetch;
+  await restoreSession();
+  check(!byId('workspace').hidden && byId('session-recovery').hidden, 'telegram session recovered');
+  byId('logout-button').click();
+  // TELEGRAM_DISABLED (404) hides login controls and clears launchData.
+  rememberToken(null);
+  accessToken = null;
+  telegramUnavailable = false;
+  launchData = 'disabled-launch';
+  byId('tg-login').hidden = byId('tg-login-hint').hidden = false;
+  window.fetch = async () => ({ok:false, status:404, json:async () => ({error:{code:'TELEGRAM_DISABLED'}})});
+  await restoreSession();
+  check(telegramUnavailable && !launchData && byId('tg-login').hidden && byId('tg-login-hint').hidden, 'telegram disabled hides launch ui');
   document.body.textContent = 'PROFILE_OK';
 })().catch(error => {document.body.textContent = 'ERROR ' + error.message});
 """

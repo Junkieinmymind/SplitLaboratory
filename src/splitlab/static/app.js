@@ -1356,7 +1356,7 @@ async function payInstallment(item, button) {
   }
   if (session === accessToken) byId("payment-message").scrollIntoView({block:"nearest"});
 }
-async function enterWorkspace(token, restoring = false) {
+async function enterWorkspace(token, restoring = false, recoverOnFailure = false) {
   if (!restoring) rememberToken(null);
   // Validate before enabling background reads or replacing the current user.
   const auth = byId("auth-section");
@@ -1372,6 +1372,10 @@ async function enterWorkspace(token, restoring = false) {
       rememberToken(null);
       showAuth("Сессия завершилась. Войди снова.");
     } else {
+      if (recoverOnFailure && !readStoredToken()) {
+        rememberToken(token);
+        accessToken = null;
+      }
       showAuth("Не удалось проверить вход. Проверь соединение и повтори попытку.");
       byId("session-recovery").hidden = !readStoredToken();
     }
@@ -1456,15 +1460,16 @@ function renderTelegram(linked) {
   byId("tg-pair").hidden = linked || !launchData;
   byId("tg-status").textContent = linked ? "Telegram привязан" : "Telegram не привязан";
   byId("tg-hint").textContent = linked
-    ? "При следующем открытии можно войти через Telegram. Для напоминаний отправь боту /notify. Отключить их можно командой /stop."
+    ? "При следующем открытии вход через Telegram выполнится автоматически. Для напоминаний отправь боту /notify. Отключить их можно командой /stop."
     : launchData ? "Привяжи аккаунт, чтобы в следующий раз войти без пароля. Напоминания включаются отдельно."
     : "Для привязки открой приложение заново через /app в личном чате с ботом и войди с паролем.";
 }
 let linkSerial = 0;
 function markTelegramUnavailable() {
   telegramUnavailable = true;
+  discardLaunch();
   byId("tg-settings").hidden = true;
-  byId("tg-pair").hidden = byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
+  byId("tg-unpair").hidden = byId("tg-retry").hidden = true;
 }
 
 async function loadTelegram(reportFailure = false) {
@@ -1495,17 +1500,20 @@ async function loadTelegram(reportFailure = false) {
 }
 byId("tg-retry").addEventListener("click", loadTelegram);
 
-async function telegramAction(action) {
+async function telegramAction(action, auto = false) {
   const login = action === "login";
   const unlink = action === "unpair";
   const message = login ? "auth-message" : "tg-message";
   const button = byId("tg-" + action);
+  const auth = byId("auth-section");
   const session = accessToken;
   if (button.disabled || button.hidden || (!unlink && !launchData)) return;
   if (!login && !window.confirm(unlink ? "Отвязать Telegram и остановить уведомления?" :
     "Разрешить вход в этот учебный аккаунт через текущий Telegram?")) return;
   linkSerial++;
   byId("tg-retry").disabled = false;
+  if (login) auth.inert = true;
+  if (auto) showMessage(message, "Проверяем вход через Telegram…");
   setButtonBusy(button, true, "Проверяем…");
   try {
     const result = await request(login ? "/auth/telegram" : "/users/me/telegram", {
@@ -1514,18 +1522,26 @@ async function telegramAction(action) {
     });
     if (accessToken !== session) return;
     discardLaunch();
-    if (login) await enterWorkspace(result.access_token);
-    else {
+    if (login) {
+      auth.inert = false;
+      await enterWorkspace(result.access_token, false, true);
+    } else {
       renderTelegram(result.linked);
       showMessage(message, unlink ? "Привязка удалена." : "Готово. Теперь можно входить через Telegram.", "success");
     }
   } catch (error) {
     if (accessToken !== session) return;
+    let kind = "error";
     let hint = "Не удалось связаться с Telegram. Попробуй ещё раз.";
     if (error.code === "TELEGRAM_NOT_LINKED") {
       setAuthMode("login");
       byId("tg-login").hidden = byId("tg-login-hint").hidden = true;
-      hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем открой «Профиль».";
+      if (auto) {
+        kind = "";
+        hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем привяжи его в профиле.";
+      } else {
+        hint = "Telegram пока не привязан. Войди с паролем или зарегистрируйся, затем открой «Профиль».";
+      }
     } else if (error.code === "TELEGRAM_INVALID" || error.code === "TELEGRAM_CONFLICT") {
       discardLaunch();
       if (!login) await loadTelegram();
@@ -1535,10 +1551,22 @@ async function telegramAction(action) {
         : "Этот запуск уже использован или аккаунт связан с другим профилем. Снова открой /app и проверь привязку.";
     } else if (error.status === 404 || error.code === "TELEGRAM_DISABLED") {
       markTelegramUnavailable();
-      hint = "Вход через Telegram недоступен. Используй логин и пароль.";
-    } else if (error.code === "NETWORK_ERROR") hint = errorText(error);
-    showMessage(message, hint, "error");
-  } finally { setButtonBusy(button, false); }
+      if (auto) {
+        hint = "";
+        kind = "";
+      } else {
+        hint = "Вход через Telegram недоступен. Используй логин и пароль.";
+      }
+    } else if (error.status === 401 && login) {
+      hint = "Связанный аккаунт недоступен. Войди с паролем или проверь статус учётной записи.";
+    } else if (error.status === 403 || error.code === "AUTH_NOT_CONFIGURED" || error.code === "NETWORK_ERROR") {
+      hint = errorText(error);
+    }
+    showMessage(message, hint, kind);
+  } finally {
+    if (login) auth.inert = false;
+    setButtonBusy(button, false);
+  }
 }
 for (const action of ["login", "pair", "unpair"]) {
   byId("tg-" + action).addEventListener("click", () => telegramAction(action));
@@ -1813,9 +1841,16 @@ function defaultDueDate() {
   return clockState ? addCalendarDays(clockState.today, 7) : "";
 }
 setAuthMode("login");
-function restoreSession() {
+async function restoreSession() {
   const token = readStoredToken();
-  if (token) return enterWorkspace(token, true);
+  if (token) {
+    await enterWorkspace(token, true);
+    if (accessToken || readStoredToken()) return;
+  }
+  if (launchData && !telegramUnavailable && !byId("tg-login").hidden) {
+    await telegramAction("login", true);
+    return;
+  }
   byId("session-recovery").hidden = true;
   showAuth();
 }
