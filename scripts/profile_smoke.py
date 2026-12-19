@@ -73,9 +73,18 @@ SCENARIO = """
   check(decisionCard.textContent.includes('Шаблон SplitLab'), 'template label');
   renderDecision({decision:{status:'rejected',limit:'10100.00',reason_code:'OVERDUE_ACTIVE'}});
   check(!decisionCard.querySelector('button'), 'no alternatives during overdue');
+  const reasonText = () => decisionCard.querySelector('.decision-reason')?.textContent || '';
+  check(reasonText().includes('просроченный взнос') && reasonText().includes('лимит может снизиться'), 'overdue explained');
+  const approved = {status:'approved',limit:'10100.00'};
+  check(decisionReason(approved,'10100.00')==='Цена равна лимиту.', 'equal price');
+  check(decisionReason(approved,'10099.99').includes('0,01'), 'one kopeck below');
+  check(!decisionReason(approved,undefined), 'missing price');
+  check(decisionReason({status:'rejected',limit:'0.00',reason_code:'limit_below_minimum'},'18000.00').includes('минимального'), 'minimum before price');
+  check(decisionReason({status:'rejected',limit:'0.00',reason_code:'OVERDUE_ACTIVE'},'18000.00').includes('просроченный'), 'overdue before price');
   renderDecision({decision:{status:'rejected',limit:'10100.00',reason_code:'requested_amount_exceeds_limit'},
     explanation_source:'llm', application:{product_id:'monitor', price:'18000.00'}});
   check(decisionCard.textContent.includes('GigaChat'), 'model label');
+  check(reasonText().includes('выше лимита') && reasonText().replace(/[^0-9]/g,'')==='790000', 'model price gap');
   const suggestions = decisionCard.querySelector('button');
   let fetchCount = 0;
   window.fetch = async (url, opts) => {
