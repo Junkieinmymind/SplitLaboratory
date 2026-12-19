@@ -555,6 +555,28 @@ function offerAlternatives(card, limit, excludedId) {
   card.append(button, list);
 }
 
+// Explain the server verdict even when the optional model is unavailable.
+function decisionReason(decision, price) {
+  if (decision.status === "rejected") {
+    if (decision.reason_code === "OVERDUE_ACTIVE") {
+      return "Есть просроченный взнос. Погаси просрочку, чтобы снять блокировку покупок. После задержки лимит может снизиться.";
+    }
+    if (decision.reason_code === "limit_below_minimum") {
+      return "Расчётный лимит ниже минимального для покупки частями.";
+    }
+  }
+  const amount = kopecks(price);
+  const limit = kopecks(decision.limit);
+  if (amount === null || limit === null) return "";
+  if (decision.status === "rejected" && decision.reason_code === "requested_amount_exceeds_limit" && amount > limit) {
+    return "Цена выше лимита на " + rubles((amount - limit) / 100) + ".";
+  }
+  if (decision.status === "approved" && amount <= limit) {
+    return amount === limit ? "Цена равна лимиту." : "Цена ниже лимита на " + rubles((limit - amount) / 100) + ".";
+  }
+  return "";
+}
+
 function renderDecision(data) {
   const card = byId("decision-card");
   card.replaceChildren();
@@ -570,8 +592,9 @@ function renderDecision(data) {
     data.order?.product?.name ||
     catalog.concat(customCatalog).find(p => p.product_id === productId)?.name ||
     productId || "—";
+  const reason = decisionReason(decision, data.application?.price);
+  if (reason) card.append(node("p", "decision-reason", reason));
   const facts = [
-    ["Решение", statusLabel(decision.status || data.status || "pending")],
     ["Товар", productName],
     ["Сумма заявки", rubles((data.application && data.application.price) || "0.00")],
     ["Расчёт", "Правила SplitLab"],
@@ -588,9 +611,6 @@ function renderDecision(data) {
   if (explanation) card.append(node("p", "explanation", explanation));
   if (decision.status === "rejected" && decision.reason_code === "requested_amount_exceeds_limit") {
     offerAlternatives(card, decision.limit, productId);
-  }
-  if (decision.reason_code === "OVERDUE_ACTIVE") {
-    card.append(node("p", "privacy-note", "Новая покупка заблокирована из-за фактического статуса активной просрочки."));
   }
   if (data.order && data.order.payment_plan) {
     const planTitle = node("h3", "plan-title", "График из четырёх платежей");

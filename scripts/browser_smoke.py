@@ -161,6 +161,7 @@ def test_browser():
        q('#application-form button[type=submit]').click();
     """)
     wait("q('#decision-card .explanation') && document.querySelectorAll('#installments-list button').length===4")
+    assert js("return q('#decision-card .decision-reason').textContent.includes('ниже лимита')")
     js("q('#installments-list button').click()")
     wait("!q('#fund-payment').hidden && q('#payment-message').textContent.includes('Недостаточно')")
     js("q('#fund-payment').click()")
@@ -185,6 +186,7 @@ def test_browser():
        q('#application-form button[type=submit]').click();
     """)
     wait("q('#decision-card .declined') && q('#decision-card button')")
+    assert js("return q('#decision-card .decision-reason').textContent.includes('выше лимита')")
     js("q('#decision-card button').click()")
     wait("q('#decision-card .pick-button')")
     assert js("""
