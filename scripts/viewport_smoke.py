@@ -316,7 +316,7 @@ def main() -> int:
         parser.error("ChromeDriver not found; pass --driver or set CHROMEWEBDRIVER")
 
     server_port, driver_port = free_port(), free_port()
-    with tempfile.TemporaryDirectory(prefix="splitlab-viewport-") as directory:
+    with tempfile.TemporaryDirectory(prefix="splitlab-viewport-", ignore_cleanup_errors=True) as directory:
         server = start_server(Path(directory) / "viewport.sqlite3", server_port)
         driver_process = None
         browser = Browser(driver_port)

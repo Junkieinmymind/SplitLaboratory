@@ -138,13 +138,13 @@ def test_browser():
        window.beforeTgRefresh = window.fetch;
        window.fetch = (url, opts) => {
          if (String(url).endsWith('/users/me/telegram')) window.tgCalls++;
-         return beforeTgRefresh(url, opts);
+         return window.beforeTgRefresh(url, opts);
        };
        refreshWorkspace(true).then(() => { window.tgRefreshDone = true; });
     """)
     wait("window.tgRefreshDone")
     assert js("return window.tgCalls === 0 && q('#tg-settings').hidden")
-    js("window.fetch = beforeTgRefresh")
+    js("window.fetch = window.beforeTgRefresh; delete window.beforeTgRefresh")
     print("Mini App navigation and hidden unavailable Telegram card passed at 8 widths")
     js("""
        q('#profile-alias').value='Demo';
@@ -286,7 +286,9 @@ def test_browser():
         """)
         wait("!q('#workspace').hidden && q('.pick-button') && !q('#profile-save').disabled && !q('#clock-advance-day').disabled")
 
+    # Finish the previous browser_demo scenario before registering a separate account.
     js("q('#logout-button').click()")
+    wait("q('#workspace').hidden")
     enter("?source=telegram", "register")
     web = call(base + "/window/new", {"type": "tab"})["handle"]
     activate(web)

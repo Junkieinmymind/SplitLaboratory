@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -428,3 +428,241 @@ def test_history_queries_are_batched_and_match_detail(tmp_path, monkeypatch):
             for row in rows:
                 identifier = row[key]["application_id"] if key == "application" else row[key]
                 assert row == client.get(path + "/" + identifier, headers=headers).json()
+
+
+def test_effective_plan_interval_uses_latest_paid_due_date() -> None:
+    from types import SimpleNamespace
+
+    from splitlab.bnpl import effective_plan_interval
+
+    plan = SimpleNamespace(interval_days=7, first_due_date=date(2026, 1, 1))
+    installments = [
+        SimpleNamespace(sequence_no=1, status="paid", due_date=date(2026, 1, 18)),
+        SimpleNamespace(sequence_no=2, status="paid_late", due_date=date(2026, 1, 8)),
+        SimpleNamespace(sequence_no=3, status="pending", due_date=date(2026, 1, 28)),
+        SimpleNamespace(sequence_no=4, status="pending", due_date=date(2026, 2, 7)),
+    ]
+    assert effective_plan_interval(plan, installments) == 10
+
+
+def test_interval_edit_uses_latest_paid_due_date_for_legacy_schedule(tmp_path) -> None:
+    db = tmp_path / "legacy-schedule.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "legacy_schedule_owner")
+        clock = client.get("/api/v1/clock/me", headers=headers).json()
+        first_due = date.fromisoformat(clock["today"])
+        created = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": PROFILE,
+                "first_due_date": clock["today"],
+            },
+        )
+        assert created.status_code == 201, created.text
+        plan = created.json()["order"]["payment_plan"]
+        # Simulate a schedule edited before PAYMENT_ORDER was enforced: the
+        # paid prefix is in sequence order, but its due dates are not monotonic.
+        due_dates = [first_due + timedelta(days=delta) for delta in (17, 7, 27, 37)]
+        with closing(sqlite3.connect(db)) as connection:
+            for item, due, status in zip(
+                plan["installments"], due_dates, ("paid", "paid_late", "pending", "pending")
+            ):
+                connection.execute(
+                    "UPDATE installments SET status=?, due_date=? WHERE installment_id=?",
+                    (status, due.isoformat(), item["installment_id"]),
+                )
+            connection.commit()
+        updated = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval",
+            headers=headers,
+            json={"interval_days": 1, "version": plan["version"]},
+        )
+        assert updated.status_code == 200, updated.text
+        result = updated.json()
+        assert result["interval_days"] == 1
+        assert [item["due_date"] for item in result["installments"]] == [
+            due_dates[0].isoformat(),
+            due_dates[1].isoformat(),
+            (due_dates[0] + timedelta(days=1)).isoformat(),
+            (due_dates[0] + timedelta(days=2)).isoformat(),
+        ]
+        assert [item["status"] for item in result["installments"]] == [
+            "paid",
+            "paid_late",
+            "pending",
+            "pending",
+        ]
+
+
+def test_timeline_reactivates_cancelled_upcoming_reminder_after_legacy_reschedule(
+    tmp_path,
+) -> None:
+    db = tmp_path / "reminder-reactivation.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "reminder_reactivation_owner")
+        clock = client.get("/api/v1/clock/me", headers=headers).json()
+        created = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": PROFILE,
+                "first_due_date": clock["today"],
+            },
+        )
+        assert created.status_code == 201, created.text
+        plan = created.json()["order"]["payment_plan"]
+        second_id = plan["installments"][1]["installment_id"]
+        for days, version in ((7, clock["version"]), (1, clock["version"] + 1)):
+            advanced = client.post(
+                "/api/v1/clock/me/advance",
+                headers=headers,
+                json={"days": days, "version": version},
+            )
+            assert advanced.status_code == 200, advanced.text
+        today = date.fromisoformat(advanced.json()["today"])
+        with closing(sqlite3.connect(db)) as connection:
+            assert connection.execute(
+                "SELECT kind, status FROM reminders WHERE installment_id=? ORDER BY kind",
+                (second_id,),
+            ).fetchall() == [("overdue", "pending"), ("upcoming", "cancelled")]
+            # Simulate a legacy reschedule that returned an overdue installment
+            # to pending inside the upcoming window and removed only pending alerts.
+            connection.execute(
+                "UPDATE installments SET status='pending', due_date=?, version=version+1 "
+                "WHERE installment_id=?",
+                ((today + timedelta(days=1)).isoformat(), second_id),
+            )
+            connection.execute(
+                "DELETE FROM reminders WHERE installment_id=? AND status='pending'",
+                (second_id,),
+            )
+            connection.commit()
+        assert client.get("/api/v1/installments", headers=headers).status_code == 200
+        pending = client.get(
+            "/api/v1/reminders", params={"status": "pending"}, headers=headers
+        )
+        assert pending.status_code == 200, pending.text
+        assert (second_id, "upcoming") in [
+            (row["installment_id"], row["kind"]) for row in pending.json()["items"]
+        ]
+        with closing(sqlite3.connect(db)) as connection:
+            status, version = connection.execute(
+                "SELECT status, version FROM reminders "
+                "WHERE installment_id=? AND kind='upcoming' AND channel='inapp'",
+                (second_id,),
+            ).fetchone()
+        assert status == "pending" and version >= 2
+
+
+def test_payment_plan_error_codes_are_localized(tmp_path) -> None:
+    db = tmp_path / "plan-errors.sqlite3"
+    with TestClient(create_app(db, auth_secret_key=AUTH_SECRET)) as client:
+        owner = _register_and_login(client, "plan_error_owner")
+        guest = _register_and_login(client, "plan_error_guest")
+        first = client.post(
+            "/api/v1/underwriting/applications",
+            headers=owner,
+            json={"product_id": "headphones", "profile": PROFILE},
+        )
+        second = client.post(
+            "/api/v1/underwriting/applications",
+            headers=guest,
+            json={"product_id": "keyboard", "profile": PROFILE},
+        )
+        assert first.status_code == 201, first.text
+        assert second.status_code == 201, second.text
+        first_plan = first.json()["order"]["payment_plan"]
+        second_plan = second.json()["order"]["payment_plan"]
+        with closing(sqlite3.connect(db)) as connection:
+            connection.execute(
+                "UPDATE payment_plans SET status='completed' WHERE plan_id=?",
+                (first_plan["plan_id"],),
+            )
+            connection.execute(
+                "DELETE FROM installments WHERE plan_id=?",
+                (second_plan["plan_id"],),
+            )
+            connection.commit()
+
+        completed = client.patch(
+            f"/api/v1/payment-plans/{first_plan['plan_id']}/interval",
+            headers=owner,
+            json={"interval_days": 14, "version": first_plan["version"]},
+        )
+        assert completed.status_code == 409
+        assert completed.json()["error"]["code"] == "PLAN_NOT_ACTIVE"
+        assert completed.json()["error"]["message"] == (
+            "График платежей неактивен или уже завершён."
+        )
+        broken = client.patch(
+            f"/api/v1/payment-plans/{second_plan['plan_id']}/interval",
+            headers=guest,
+            json={"interval_days": 14, "version": second_plan["version"]},
+        )
+        assert broken.status_code == 409
+        assert broken.json()["error"]["code"] == "INVALID_PAYMENT_PLAN"
+        assert broken.json()["error"]["message"] == (
+            "У графика платежей нет платежей для изменения."
+        )
+
+
+def test_custom_product_limit_is_localized(tmp_path) -> None:
+    with TestClient(create_app(tmp_path / "custom-limit.sqlite3", auth_secret_key=AUTH_SECRET)) as client:
+        owner = _register_and_login(client, "custom_limit_owner")
+        for index in range(20):
+            created = client.post(
+                "/api/v1/products/custom",
+                headers=owner,
+                json={"name": f"Учебный товар {index}", "price": "100.00"},
+            )
+            assert created.status_code == 201, created.text
+        limited = client.post(
+            "/api/v1/products/custom",
+            headers=owner,
+            json={"name": "Сверх лимита", "price": "100.00"},
+        )
+        assert limited.status_code == 409
+        assert limited.json()["error"]["code"] == "CUSTOM_PRODUCT_LIMIT"
+        assert limited.json()["error"]["message"] == "Достигнут лимит собственных товаров."
+
+
+def test_out_of_order_payment_blocks_interval_edit_with_localized_message(tmp_path) -> None:
+    with TestClient(create_app(tmp_path / "payment-order.sqlite3", auth_secret_key=AUTH_SECRET)) as client:
+        headers = _register_and_login(client, "payment_order_owner")
+        clock = client.get("/api/v1/clock/me", headers=headers).json()
+        created = client.post(
+            "/api/v1/underwriting/applications",
+            headers=headers,
+            json={
+                "product_id": "headphones",
+                "profile": PROFILE,
+                "first_due_date": clock["today"],
+            },
+        )
+        assert created.status_code == 201, created.text
+        plan = created.json()["order"]["payment_plan"]
+        topup = client.post(
+            "/api/v1/wallets/me/topup",
+            headers=headers,
+            json={"amount": "8000.00", "idempotency_key": "payment-order-topup"},
+        )
+        assert topup.status_code == 201, topup.text
+        second_id = plan["installments"][1]["installment_id"]
+        paid = client.post(
+            f"/api/v1/installments/{second_id}/pay",
+            headers=headers | {"Idempotency-Key": "payment-order-second"},
+        )
+        assert paid.status_code == 200, paid.text
+        blocked = client.patch(
+            f"/api/v1/payment-plans/{plan['plan_id']}/interval",
+            headers=headers,
+            json={"interval_days": 10, "version": plan["version"]},
+        )
+        assert blocked.status_code == 409
+        assert blocked.json()["error"]["code"] == "PAYMENT_ORDER"
+        assert blocked.json()["error"]["message"] == (
+            "Нельзя переносить взносы перед оплаченным."
+        )
