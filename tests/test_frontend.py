@@ -58,6 +58,8 @@ def test_authenticated_workspace_assets_are_served(tmp_path) -> None:
     assert "formatMultiplier(result.history_multiplier)" in script.text
     assert "formatDateRu(clockState.today)" in script.text
     assert "markTelegramUnavailable" in script.text
+    assert 'await telegramAction("login", true)' in script.text
+    assert "enterWorkspace(result.access_token, false, true)" in script.text
     assert "async function resetClock()" in script.text
     assert 'byId("clock-reset").addEventListener("click", resetClock)' in script.text
     assert "body.signed-in" in styles.text

@@ -33,7 +33,7 @@ def verify_launch(token, raw):
             raise ValueError
         data = safe_parse_webapp_init_data(token=token, init_data=raw)
         age = (datetime.now(UTC) - data.auth_date).total_seconds()
-        if not data.user or data.user.is_bot or not 0 <= age <= 300:
+        if not data.user or data.user.is_bot or not -30 <= age <= 300:
             raise ValueError
         return fingerprint(token, data.user.id), dict(fields)["hash"]
     except (ValueError, KeyError, TypeError, OverflowError):

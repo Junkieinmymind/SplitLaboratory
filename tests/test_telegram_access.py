@@ -584,3 +584,41 @@ def test_paired_purchase_survives_restart(tmp_path, monkeypatch):
 
     with TestClient(api.create_app(db, auth_secret_key="a"*48)) as client:
         assert snapshot(client, login(client, "telegram", signed("reopen"))) == before
+
+
+def test_telegram_login_clock_skew_and_disabled_user(tmp_path, monkeypatch):
+    pytest.importorskip("aiogram")
+    from splitlab.models import User
+
+    monkeypatch.setattr(api, "settings", replace(api.settings, telegram_bot_token=TOKEN))
+    with TestClient(api.create_app(tmp_path / "skew.sqlite3", auth_secret_key="a" * 48)) as client:
+        pair = "/api/v1/users/me/telegram"
+        login = "/api/v1/auth/telegram"
+        body = {"username": "skew_owner", "password": "synthetic password"}
+        assert client.post("/api/v1/auth/register", json=body).status_code == 201
+        token = client.post("/api/v1/auth/login", json=body).json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.post(pair, headers=headers, json=signed("pair")).status_code == 200
+
+        # Small negative clock skew (<= 30s) succeeds during immediate auto-login.
+        skew_ok = client.post(login, json=signed("skew_ok", age=-25))
+        assert skew_ok.status_code == 200
+        assert skew_ok.json()["access_token"]
+
+        # Far-future auth_date and expired auth_date are rejected.
+        future = client.post(login, json=signed("future", age=-31))
+        assert future.status_code == 400
+        assert future.json()["error"]["code"] == "TELEGRAM_INVALID"
+        expired = client.post(login, json=signed("expired_edge", age=301))
+        assert expired.status_code == 400
+        assert expired.json()["error"]["code"] == "TELEGRAM_INVALID"
+
+        # Disabled linked user cannot obtain a new token via Telegram auto-login.
+        @client.app.post("/test-disable-user")
+        async def disable_user():
+            await User.filter(username="skew_owner").update(is_active=False)
+            return {"disabled": True}
+
+        assert client.post("/test-disable-user").status_code == 200
+        disabled = client.post(login, json=signed("after_disable"))
+        assert disabled.status_code == 401
