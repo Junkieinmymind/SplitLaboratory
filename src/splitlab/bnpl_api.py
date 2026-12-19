@@ -1071,7 +1071,7 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
                 raise _error(409, "OVERDUE_ACTIVE", "Сначала погасите просроченный платёж.")
             if paid and paid[-1].sequence_no > unpaid[0].sequence_no:
                 raise _error(409, "PAYMENT_ORDER", "Нельзя переносить взносы перед оплаченным.")
-            anchor = paid[-1].due_date if paid else plan.first_due_date
+            anchor = max(item.due_date for item in paid) if paid else plan.first_due_date
             first_offset = int(bool(paid))
             if (date.max - anchor).days < payload.interval_days * (len(unpaid) - 1 + first_offset):
                 raise _error(422, "VALIDATION_ERROR", "Payment plan exceeds the calendar range")
@@ -1313,23 +1313,35 @@ def create_bnpl_router(current_user_dependency, admin_dependency, secret: str | 
     return router
 
 
+LEGACY_CATALOGUE_DESCRIPTION = "Вымышленный товар для учебной демонстрации."
+
+
 async def seed_catalogue() -> None:
-    """Add missing synthetic catalogue rows without overwriting existing snapshots."""
+    """Add missing catalogue rows and fill only untouched legacy descriptions."""
     from pathlib import Path
 
     catalogue_file = Path(__file__).resolve().parent / "data" / "products.json"
     products = json.loads(catalogue_file.read_text(encoding="utf-8"))
     for source in products:
-        exists = await Product.filter(product_id=source["id"]).exists()
-        if not exists:
+        description = source.get("description") or LEGACY_CATALOGUE_DESCRIPTION
+        product = await Product.filter(product_id=source["id"]).first()
+        if product is None:
             await Product.create(
                 product_id=source["id"],
                 name=source["name"],
-                description=source.get("description")
-                or "Вымышленный товар для учебной демонстрации.",
+                description=description,
                 category=source["category"],
                 price_minor=int(source["price"]) * 100,
                 is_active=True,
+            )
+            continue
+        current = (product.description or "").strip()
+        if (
+            description != LEGACY_CATALOGUE_DESCRIPTION
+            and current in {"", LEGACY_CATALOGUE_DESCRIPTION}
+        ):
+            await Product.filter(product_id=source["id"]).update(
+                description=description, updated_at=datetime.now(UTC)
             )
 
 

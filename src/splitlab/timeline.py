@@ -63,9 +63,10 @@ async def sync_schedule(
     ).using_db(connection)
     if not due:
         return
-    existing = set(await Reminder.filter(
+    rows = await Reminder.filter(
         user_id=user_id, channel="inapp", installment_id__in=[i.installment_id for i in due]
-    ).using_db(connection).values_list("installment_id", "kind"))
+    ).using_db(connection)
+    existing = {(row.installment_id, row.kind): row for row in rows}
     for item in due:
         if item.status == "pending" and item.due_date < moment.date():
             item.status = "overdue"
@@ -76,13 +77,32 @@ async def sync_schedule(
             InstallmentFacts(item.installment_id, user_id, item.due_date, item.amount_minor, item.status),
             now=moment, upcoming_window_days=window, channel="inapp",
         ).reminder
-        if draft and (item.installment_id, draft.kind) not in existing:
-            await Reminder.create(
-                reminder_id=str(uuid4()), user_id=user_id, installment_id=item.installment_id,
-                kind=draft.kind, channel=draft.channel, scheduled_for=draft.scheduled_for,
-                status="pending", message_text=draft.message_text, template_id=draft.template_id,
-                using_db=connection,
-            )
+        if draft is None:
+            continue
+        current = existing.get((item.installment_id, draft.kind))
+        if current is not None:
+            # A rescheduled installment can become due again after its earlier
+            # reminder was cancelled. The unique (installment, kind, channel)
+            # key prevents a second row, so refresh that one instead.
+            if current.status == "cancelled":
+                await Reminder.filter(reminder_id=current.reminder_id).using_db(
+                    connection
+                ).update(
+                    status="pending",
+                    scheduled_for=draft.scheduled_for,
+                    message_text=draft.message_text,
+                    template_id=draft.template_id,
+                    sent_at=None,
+                    version=current.version + 1,
+                    updated_at=datetime.now(UTC),
+                )
+            continue
+        await Reminder.create(
+            reminder_id=str(uuid4()), user_id=user_id, installment_id=item.installment_id,
+            kind=draft.kind, channel=draft.channel, scheduled_for=draft.scheduled_for,
+            status="pending", message_text=draft.message_text, template_id=draft.template_id,
+            using_db=connection,
+        )
 
 
 async def refresh_schedule(user_id):

@@ -568,7 +568,7 @@ def effective_plan_interval(plan: PaymentPlan, installments: list[Installment]) 
     paid = [item for item in ordered if item.status in COMPLETED_INSTALLMENT_STATES]
     unpaid = [item for item in ordered if item.status not in COMPLETED_INSTALLMENT_STATES]
     if unpaid:
-        anchor = paid[-1].due_date if paid else plan.first_due_date
+        anchor = max(item.due_date for item in paid) if paid else plan.first_due_date
         first_gap = (unpaid[0].due_date - anchor).days
         if first_gap > 0:
             return first_gap
